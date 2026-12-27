@@ -55,7 +55,7 @@ var
 implementation
 
 uses
-  LogForm, HTTPMsgWorker, CtrlForm;
+  LogForm, HTTPWorker, CtrlForm;
 
 {$R *.dfm}
 
@@ -154,24 +154,19 @@ begin
 end;
 
 procedure TfrmMessages.ActionDownloadExecute(Sender: TObject);
-var
-  Thread: THTTPMsgWorker;
 begin
   BtnDownload.Enabled := False;
-  Thread := THTTPMsgWorker.Create;
-  Thread.List;
+  if not frmControl.SubmitJob(MessageList) then NotifyListCompleted;
 end;
 
 procedure TfrmMessages.ActionMarkDoneExecute(Sender: TObject);
 var
   Msg: TSrvMessage;
-  Thread: THTTPMsgWorker;
 begin
   if MsgListView.ItemIndex <> -1 then begin
     Msg := FindComment(MsgListView.Selected);
     if Assigned(Msg) then begin
-      Thread := THTTPMsgWorker.Create;
-      Thread.MarkDone(Msg.DBID);
+      frmControl.SubmitJob(MessageDone, Msg.DBID);
     end;
   end;
 end;

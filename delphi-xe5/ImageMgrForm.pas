@@ -82,7 +82,7 @@ var
 implementation
 
 uses
-  JPEGUtils, System.Math, ImageViewForm, HTTPImageWorker, System.Generics.Collections, CfgForm;
+  JPEGUtils, System.Math, ImageViewForm, HTTPWorker, CtrlForm, System.Generics.Collections, CfgForm;
 
 {$R *.dfm}
 
@@ -153,13 +153,11 @@ end;
 procedure TfrmImageManager.ActionDownloadExecute(Sender: TObject);
 var
   Comment: TImageComment;
-  Thread: THTTPImageWorker;
 begin
   if ImagesListView.ItemIndex <> -1 then begin
     Comment := FindComment(ImagesListView.Selected);
     if Assigned(Comment) and (not Comment.Downloaded) then begin
-      Thread := THTTPImageWorker.Create;
-      Thread.Download(Comment.DBID, Comment.ImageKey, Comment.GetImageFileName);
+      frmControl.SubmitJob(ImageDownload, Comment.DBID, Comment.ImageKey);
     end;
   end;
 end;
@@ -167,25 +165,21 @@ end;
 procedure TfrmImageManager.ActionCommitDisplayedExecute(Sender: TObject);
 var
   Comment: TImageComment;
-  Thread: THTTPImageWorker;
 begin
   for Comment in ImagePool.Values do
     if Comment.Displayed and not Comment.Committed then begin
-      Thread := THTTPImageWorker.Create;
-      Thread.Commit(Comment.DBID);
+      frmControl.SubmitJob(ImageCommit, Comment.DBID);
     end;
 end;
 
 procedure TfrmImageManager.ActionCommitExecute(Sender: TObject);
 var
   Comment: TImageComment;
-  Thread: THTTPImageWorker;
 begin
   if ImagesListView.ItemIndex <> -1 then begin
     Comment := FindComment(ImagesListView.Selected);
     if Assigned(Comment) and (not Comment.Committed) then begin
-      Thread := THTTPImageWorker.Create;
-      Thread.Commit(Comment.DBID);
+      frmControl.SubmitJob(ImageCommit, Comment.DBID);
     end;
   end;
 end;
@@ -193,13 +187,11 @@ end;
 procedure TfrmImageManager.ActionDiscardExecute(Sender: TObject);
 var
   Comment: TImageComment;
-  Thread: THTTPImageWorker;
 begin
   if ImagesListView.ItemIndex <> -1 then begin
     Comment := FindComment(ImagesListView.Selected);
     if Assigned(Comment) and (not Comment.Committed) then begin
-      Thread := THTTPImageWorker.Create;
-      Thread.Discard(Comment.DBID);
+      frmControl.SubmitJob(ImageDiscard, Comment.DBID);
     end;
   end;
 end;
@@ -227,13 +219,10 @@ begin
 end;
 
 procedure TfrmImageManager.ActionDownloadAllExecute(Sender: TObject);
-var
-  Thread: THTTPImageWorker;
 begin
   BtnDownloadAll.Enabled := False;
   BtnDownloadAll.Caption := '获取中';
-  Thread := THTTPImageWorker.Create;
-  Thread.List();
+  if not frmControl.SubmitJob(ImageList) then ActionLoadListOKExecute(Self);
 end;
 
 procedure TfrmImageManager.ActionLoadListOKExecute(Sender: TObject);
@@ -273,8 +262,11 @@ end;
 procedure TfrmImageManager.AddImageComment(ID: Int64; RecvTime: TTime; CommittedTime: TTime; Author: TCommentAuthor; ImageKey: string; Signature: string; ImageSize: Int64);
 var
   Comment: TImageComment;
-  Thread: THTTPImageWorker;
 begin
+  if not IsValidImageKey(ImageKey) then begin
+    ReportLog('拒绝非法图片键名', logWarning);
+    Exit;
+  end;
   if ImagePool.ContainsKey(ID) then begin
     ReportLog(Format('ID冲突发现: %u', [ID]));
     Exit;
@@ -291,8 +283,7 @@ begin
   ImagePool.Add(ID, Comment);
   InsertListView(Comment);
   if not Comment.Downloaded and frmConfig.BooleanItems['ImageView.AutoDownload'] then begin
-    Thread := THTTPImageWorker.Create;
-    Thread.Download(Comment.DBID, Comment.ImageKey, Comment.GetImageFileName);
+    frmControl.SubmitJob(ImageDownload, Comment.DBID, Comment.ImageKey);
   end;
 end;
 

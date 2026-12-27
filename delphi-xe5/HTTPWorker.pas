@@ -3,36 +3,79 @@
 interface
 
 uses
-  System.Classes, System.SysUtils, System.SyncObjs, System.DateUtils, System.StrUtils, System.Diagnostics, Vcl.GraphUtil,
-  IdGlobal, IdExceptionCore, IdHTTP, IdLogFile, System.JSON, System.RegularExpressionsCore, Math,
-  NamikoTypes, LogForm, CfgForm;
+  System.Classes, System.SysUtils, System.SyncObjs, System.DateUtils, System.Diagnostics,
+  System.Generics.Collections, System.JSON, System.RegularExpressionsCore,
+  IdHTTP, IdLogFile, IdComponent, NamikoTypes;
+
+const
+  MaxImageBytes = 16 * 1024 * 1024;
+  MaxUnixTime = 253402214399; // allow one day for local time conversion
 
 type
-  THTTPWorkerThread = class(TThread)
-  constructor Create(AURL: string; Key: string; TimeZoneOffset: Integer; WithLog: string);
-  destructor Destroy(); override;
+  THTTPThread = class(TThread)
+  private
+    FDeadline: UInt64;
+    FStop: TEvent;
   protected
     Worker: TIdHTTP;
+    procedure TerminatedSet; override;
+    procedure Progress(Sender: TObject; Mode: TWorkMode; Count: Int64); virtual;
+    function RequestBytes(const URL: string; Limit: Integer): TBytes;
+    function RequestJSON(const URL: string): TJSONValue;
+    procedure ReportLog(const Info: string; Level: TLogType = logInfo);
+  public
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+  THTTPAction = (ImageList, ImageDownload, ImageCommit, ImageDiscard, MessageList, MessageDone);
+  THTTPJob = record
+    Action: THTTPAction;
+    ID: Int64;
+    ImageKey, BaseURL, Key: string;
+    ConnectTimeout, ReadTimeout: Integer;
+  end;
+
+  // A single consumer per form. Jobs contain values, never references into UI pools.
+  THTTPJobThread = class abstract(THTTPThread)
+  private
+    FJobs: TThreadedQueue<THTTPJob>;
+  protected
+    Job: THTTPJob;
+    procedure Execute; override;
+    procedure TerminatedSet; override;
+    procedure ProcessJob; virtual; abstract;
+    function ActionURL(const Action: string): string;
+    function RequestOK(const Action: string): Boolean;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Submit(Action: THTTPAction; ID: Int64 = 0; const ImageKey: string = ''): Boolean;
+  end;
+
+  THTTPWorkerThread = class(THTTPThread)
+  private
     Logger: TIdLogFile;
-    FURL: string;
-    FTimeOffset: Integer;
-    FRemoteTimeOffset: Integer;
-    FKey: string;
+    FURL, FKey: string;
+    FTimeOffset, FInterval, FRetryDelay, FDefaultDuration: Integer;
     FOpacity: Byte;
-    FInterval: Integer;
-    FRetryDelay: Integer;
     FPoolCount: Cardinal;
+    FNextID: Int64;
     Hexie: TStringList;
     FHexie: TPerlRegEx;
     FStopwatch: TStopwatch;
-
-    FReqCount, FReqConnTCCount, FReqReadTCCount, FReqClosedCount, FReqErrCount, FReqTotalMS, FReqLastMS: Int64;
+    FReqCount, FReqConnTCCount, FReqReadTCCount, FReqClosedCount, FReqErrCount,
+      FReqTotalMS, FReqLastMS: Int64;
+    procedure InitializeRequest;
+    procedure ReadLines(Response: TJSONValue);
+    procedure ReadSharedConfiguration;
+    function Filtered(const Content: string; const Patterns: TArray<string>): Boolean;
+  protected
     procedure Execute; override;
-    procedure ReportLog(Info: string; Level: TLogType = logInfo);
-    procedure ReadLines(var AResponse: string; var NextID: Int64);
-    procedure ReadSharedConfiguration();
   public
     const DATA_VERSION = '6';
+    constructor Create(const AURL, Key, WithLog: string);
+    destructor Destroy; override;
     property HexieList: TStringList read Hexie;
     property ReqCount: Int64 read FReqCount;
     property ReqConnTCCount: Int64 read FReqConnTCCount;
@@ -44,51 +87,239 @@ type
     property ServerTimeOffset: Integer read FTimeOffset;
   end;
 
+function JSONText(Obj: TJSONObject; const Name: string): string;
+function TryJSONInteger(Obj: TJSONObject; const Name: string; MinValue, MaxValue: Int64;
+  out Value: Int64): Boolean;
+function ReadAuthor(Obj: TJSONObject; out Author: TCommentAuthor; out RecvTime: TTime): Boolean;
+function ReadImage(Obj: TJSONObject; out Key, Signature: string; out Size: Int64): Boolean;
+function ReadMessage(Obj: TJSONObject; out Kind, Content: string): Boolean;
+function ParseUTF8JSON(const Bytes: TBytes): TJSONValue;
+
 implementation
 
 uses
-  CtrlForm, HexieForm, ImageMgrForm, MsgViewForm;
+  System.Math, System.NetEncoding, Vcl.GraphUtil, Winapi.Windows, IdExceptionCore,
+  CfgForm, CtrlForm, LogForm, HexieForm, ImageMgrForm, MsgViewForm;
 
-{
-  Important: Methods and properties of objects in visual components can only be
-  used in a method called using Synchronize, for example,
+type
+  TBoundedStream = class(TMemoryStream)
+  protected
+    procedure SetCapacity(NewCapacity: NativeInt); override;
+  public
+    Limit: Integer;
+  end;
 
-      Synchronize(UpdateCaption);
-
-  and UpdateCaption could look like,
-
-    procedure THTTPWorkerThreads.UpdateCaption;
-    begin
-      Form1.Caption := 'Updated in a thread';
-    end;
-    
-    or 
-    
-    Synchronize( 
-      procedure 
-      begin
-        Form1.Caption := 'Updated in thread via an anonymous method' 
-      end
-      )
-    );
-    
-  where an anonymous method is passed.
-  
-  Similarly, the developer can call the Queue method with similar parameters as 
-  above, instead passing another TThread class as the first parameter, putting
-  the calling thread in a queue with the other thread.
-    
-}
-
-{ THTTPWorkerThreads }
-
-constructor THTTPWorkerThread.Create(AURL: string; Key: string; TimeZoneOffset: Integer; WithLog: string);
+procedure TBoundedStream.SetCapacity(NewCapacity: NativeInt);
 begin
-  FURL := AURL;
-  FKey := Key;
-  FTimeOffset := TimeZoneOffset;
+  if (NewCapacity < 0) or (NewCapacity > Limit) then
+    raise EStreamError.Create('响应超过大小限制');
+  inherited;
+end;
+
+function ParseUTF8JSON(const Bytes: TBytes): TJSONValue;
+begin
+  if (Length(Bytes) = 0) or not TEncoding.UTF8.IsBufferValid(Pointer(Bytes), Length(Bytes)) then
+    raise EConvertError.Create('无效的 UTF-8 数据');
+  Result := TJSONObject.ParseJSONValue(Bytes, 0, True);
+  if not Assigned(Result) then raise EConvertError.Create('无效的 JSON 数据');
+end;
+
+function JSONText(Obj: TJSONObject; const Name: string): string;
+var
+  Field: TJSONValue;
+begin
+  Field := Obj.GetValue(Name);
+  if (Field is TJSONString) or (Field is TJSONNumber) then Result := Field.Value
+  else Result := '';
+end;
+
+function TryJSONInteger(Obj: TJSONObject; const Name: string; MinValue, MaxValue: Int64;
+  out Value: Int64): Boolean;
+var
+  Text: string;
+  C: Char;
+begin
+  Value := 0;
+  Text := JSONText(Obj, Name);
+  if (Text = '') or (Length(Text) > 19) then Exit(False);
+  for C in Text do
+    if not CharInSet(C, ['0'..'9']) then Exit(False);
+  Result := TryStrToInt64(Text, Value) and (Value >= MinValue) and (Value <= MaxValue);
+end;
+
+function ReadAuthor(Obj: TJSONObject; out Author: TCommentAuthor; out RecvTime: TTime): Boolean;
+var
+  Timestamp: Int64;
+begin
+  Author := Default(TCommentAuthor);
+  Author.Source := Internet;
+  Author.Address := JSONText(Obj, 'IP');
+  Author.Reference := JSONText(Obj, 'SID');
+  Author.Group := JSONText(Obj, 'UG');
+  Result := (Author.Address <> '') and TryJSONInteger(Obj, 'TS', 0, MaxUnixTime, Timestamp);
+  if Result then RecvTime := UnixToDateTime(Timestamp, False);
+end;
+
+function ReadImage(Obj: TJSONObject; out Key, Signature: string; out Size: Int64): Boolean;
+var
+  Image: TJSONValue;
+begin
+  Image := Obj.GetValue('IMG');
+  if not (Image is TJSONObject) then Exit(False);
+  Key := JSONText(TJSONObject(Image), 'KEY');
+  Signature := JSONText(TJSONObject(Image), 'SIGN');
+  if not IsValidImageKey(Key) then begin
+    frmLog.LogAdd('拒绝非法图片键名', 'HTTP', logWarning);
+    Exit(False);
+  end;
+  Result := TryJSONInteger(TJSONObject(Image), 'SIZE', 1, MaxImageBytes, Size);
+end;
+
+function ReadMessage(Obj: TJSONObject; out Kind, Content: string): Boolean;
+var
+  Message: TJSONValue;
+begin
+  Message := Obj.GetValue('SRV');
+  if not (Message is TJSONObject) then Exit(False);
+  Kind := JSONText(TJSONObject(Message), 'TYPE');
+  Content := JSONText(TJSONObject(Message), 'MSG');
+  Result := (Kind <> '') and (Content <> '');
+end;
+
+constructor THTTPThread.Create;
+begin
+  inherited Create(True);
+  FStop := TEvent.Create(nil, True, False, '');
   Worker := TIdHTTP.Create(nil);
-  if Length(WithLog) > 0 then begin
+  Worker.HTTPOptions := Worker.HTTPOptions + [hoNoProtocolErrorException, hoWantProtocolErrorContent];
+  Worker.OnWork := Progress;
+end;
+
+destructor THTTPThread.Destroy;
+begin
+  inherited Destroy;
+  Worker.Free;
+  FStop.Free;
+end;
+
+procedure THTTPThread.TerminatedSet;
+begin
+  inherited;
+  if Assigned(FStop) then FStop.SetEvent;
+end;
+
+procedure THTTPThread.Progress(Sender: TObject; Mode: TWorkMode; Count: Int64);
+begin
+  if Terminated or (GetTickCount64 >= FDeadline) then
+    raise EAbort.Create('请求已取消或超时');
+end;
+
+procedure THTTPThread.ReportLog(const Info: string; Level: TLogType);
+begin
+  frmLog.LogAdd(Info, ClassName, Level);
+end;
+
+function THTTPThread.RequestBytes(const URL: string; Limit: Integer): TBytes;
+var
+  Stream: TBoundedStream;
+begin
+  if Terminated then Abort;
+  Stream := TBoundedStream.Create;
+  try
+    Stream.Limit := Limit;
+    FDeadline := GetTickCount64 + 30000;
+    Worker.Get(URL, Stream);
+    if Terminated then Abort;
+    if (Worker.ResponseCode <> 200) or (Stream.Size <= 0) or (Stream.Size > Limit) or
+       ((Worker.Response.ContentLength > 0) and (Worker.Response.ContentLength <> Stream.Size)) then
+      raise EStreamError.CreateFmt('HTTP 返回值 %d，响应长度 %d', [Worker.ResponseCode, Stream.Size]);
+    SetLength(Result, Stream.Size);
+    Move(Stream.Memory^, Result[0], Stream.Size);
+  finally
+    Stream.Free;
+  end;
+end;
+
+function THTTPThread.RequestJSON(const URL: string): TJSONValue;
+begin
+  Result := ParseUTF8JSON(RequestBytes(URL, 4 * 1024 * 1024));
+end;
+
+constructor THTTPJobThread.Create;
+begin
+  inherited Create;
+  FJobs := TThreadedQueue<THTTPJob>.Create(4096, 0, 500);
+end;
+
+destructor THTTPJobThread.Destroy;
+begin
+  inherited Destroy;
+  FJobs.Free;
+end;
+
+procedure THTTPJobThread.TerminatedSet;
+begin
+  inherited;
+  if Assigned(FJobs) then FJobs.DoShutDown;
+end;
+
+function THTTPJobThread.Submit(Action: THTTPAction; ID: Int64; const ImageKey: string): Boolean;
+var
+  Pending: THTTPJob;
+begin
+  if Terminated or frmControl.Closing then Exit(False);
+  Pending.Action := Action;
+  Pending.ID := ID;
+  Pending.ImageKey := ImageKey;
+  Pending.BaseURL := frmControl.editNetHost.Text;
+  Pending.Key := TNetEncoding.URL.Encode(frmControl.NetPassword);
+  Pending.ConnectTimeout := EnsureRange(frmConfig.IntegerItems['HTTP.ConnTimeout'], 500, 10000);
+  Pending.ReadTimeout := EnsureRange(frmConfig.IntegerItems['HTTP.RecvTimeout'], 500, 10000);
+  Result := FJobs.PushItem(Pending) = wrSignaled;
+  if not Result then ReportLog('任务队列已满，请稍后重试', logWarning);
+end;
+
+function THTTPJobThread.ActionURL(const Action: string): string;
+begin
+  Result := Format('%s?action=%s&key=%s', [Job.BaseURL, Action, Job.Key]);
+end;
+
+function THTTPJobThread.RequestOK(const Action: string): Boolean;
+var
+  Root: TJSONValue;
+begin
+  Root := RequestJSON(ActionURL(Action) + '&id=' + IntToStr(Job.ID));
+  try
+    Result := (Root is TJSONObject) and (JSONText(TJSONObject(Root), 'Result') = 'OK');
+    if not Result then ReportLog(Action + ' 请求被拒绝', logWarning);
+  finally
+    Root.Free;
+  end;
+end;
+
+procedure THTTPJobThread.Execute;
+begin
+  NameThreadForDebugging(ClassName);
+  while not Terminated do begin
+    if FJobs.PopItem(Job) <> wrSignaled then Continue;
+    if Terminated then Exit;
+    try
+      Worker.ConnectTimeout := Job.ConnectTimeout;
+      Worker.ReadTimeout := Job.ReadTimeout;
+      ProcessJob;
+    except
+      on E: Exception do
+        if not Terminated then ReportLog(E.Message, logWarning);
+    end;
+  end;
+end;
+
+constructor THTTPWorkerThread.Create(const AURL, Key, WithLog: string);
+begin
+  inherited Create;
+  FURL := AURL;
+  FKey := TNetEncoding.URL.Encode(Key);
+  if WithLog <> '' then begin
     Logger := TIdLogFile.Create(nil);
     Logger.Filename := WithLog;
     Logger.ReplaceCRLF := True;
@@ -96,370 +327,228 @@ begin
     Logger.Active := True;
     Worker.Intercept := Logger;
   end;
-  Hexie := TStringList.Create();
-  HexieMutex.Acquire;
-  try
-    Hexie.Text := frmWordList.HexieList.Lines.Text;
-  finally
-    HexieMutex.Release;
-  end;
-  FHexie := TPerlRegEx.Create();
-  FStopwatch := TStopwatch.Create();
-  FReqCount := 0;
-  FReqConnTCCount := 0;
-  FReqReadTCCount := 0;
-  FReqClosedCount := 0;
-  FReqErrCount := 0;
-  FReqTotalMS := 0;
-  FReqLastMS := 0;
-  inherited Create(False); // Start upon created;
-  Priority := tpHigher;
+  Hexie := TStringList.Create;
+  Hexie.Assign(frmWordList.HexieList.Lines);
+  FHexie := TPerlRegEx.Create;
+  ReadSharedConfiguration;
 end;
 
 destructor THTTPWorkerThread.Destroy;
 begin
-  FreeAndNil(Worker);
-  FreeAndNil(Logger);
-  FreeAndNil(Hexie);
-  FreeAndNil(FHexie);
-  inherited Destroy();
+  inherited Destroy;
+  Logger.Free;
+  Hexie.Free;
+  FHexie.Free;
+end;
+
+// Called on the main thread. Workers do not traverse the UI's configuration dictionary.
+procedure THTTPWorkerThread.ReadSharedConfiguration;
+begin
+  with frmConfig do begin
+    FInterval := EnsureRange(IntegerItems['HTTP.Interval'], 50, 10000);
+    FOpacity := EnsureRange(IntegerItems['NetComment.Opacity'], 0, 255);
+    Worker.ConnectTimeout := EnsureRange(IntegerItems['HTTP.ConnTimeout'], 500, 10000);
+    Worker.ReadTimeout := EnsureRange(IntegerItems['HTTP.RecvTimeout'], 500, 10000);
+    FRetryDelay := EnsureRange(IntegerItems['HTTP.RetryDelay'], 100, 60000);
+  end;
+  FDefaultDuration := Max(1, frmControl.NetDefaultDuration);
+  CommentPoolMutex.Acquire;
+  try
+    FPoolCount := frmControl.CommentPool.Count;
+  finally
+    CommentPoolMutex.Release;
+  end;
+end;
+
+procedure THTTPWorkerThread.InitializeRequest;
+var
+  Root: TJSONValue;
+  Obj: TJSONObject;
+  Version: string;
+  Timestamp: Int64;
+begin
+  Root := RequestJSON(Format('%s?action=init&key=%s', [FURL, FKey]));
+  try
+    if not (Root is TJSONObject) then raise EConvertError.Create('init 响应应为对象');
+    Obj := TJSONObject(Root);
+    Version := JSONText(Obj, 'Version');
+    if Version <> DATA_VERSION then
+      raise EConvertError.CreateFmt('服务器版本缺失或不兼容 "%s"，本地版本 %s', [Version, DATA_VERSION]);
+    if not TryJSONInteger(Obj, 'Timestamp', 0, MaxUnixTime, Timestamp) or
+       not TryJSONInteger(Obj, 'FrontID', 0, High(Int64), FNextID) then
+      raise EConvertError.Create('init 时间戳或起始 ID 无效');
+    FTimeOffset := EnsureRange((DateTimeToUnix(Now, False) - Timestamp) * 1000,
+      Int64(Low(Integer)), Int64(High(Integer)));
+    ReportLog('开始接收网络弹幕，起始 ID ' + IntToStr(FNextID));
+  finally
+    Root.Free;
+  end;
 end;
 
 procedure THTTPWorkerThread.Execute;
 var
-  ElaspedMS: Int64;
-  Response: string;
-  LJSONObject: TJSONObject;
-  JResult, JTimestamp, JLastID: TJSONPair;
-  JVersion: TJSONValue;
+  Response: TJSONValue;
+  Delay: Integer;
 begin
   NameThreadForDebugging('HTTP');
-  { Place thread code here }
   try
-  // Test HTTP Connection
-    ReadSharedConfiguration();
+    InitializeRequest;
+  except
+    on E: Exception do begin
+      if not Terminated then ReportLog('连接失败 ' + E.Message, logError);
+      Exit;
+    end;
+  end;
+  Delay := FInterval;
+  while not Terminated do begin
+    if FStop.WaitFor(Delay) <> wrTimeout then Exit;
+    Synchronize(ReadSharedConfiguration);
+    if Terminated then Exit;
+    Inc(FReqCount);
+    Delay := FInterval;
     try
-      Response := Worker.Get(Format('%s?action=init&key=%s',[FURL,FKey]));
-      if Assigned(Worker) and (Worker.ResponseCode = 200) and (Length(Response) > 0) then begin
-        LJSONObject := TJsonObject.Create;
-        try
-          try
-            LJSONObject.Parse(TEncoding.ASCII.GetBytes(Response),0);
-            JResult := LJSONObject.Get('Result');
-            JTimestamp := LJSONObject.Get('Timestamp');
-            JLastID := LJSONObject.Get('FrontID');
-            JVersion := LJSONObject.GetValue('Version');
-            if not Assigned(JVersion) or (JVersion.Value <> DATA_VERSION) then begin
-              ReportLog(Format('测试错误：服务器版本 %s，本地版本 %s.',[JVersion.Value, DATA_VERSION]));
-              Exit;
-            end;
-            if Assigned(JTimestamp) and Assigned(JLastID) then begin
-              FRemoteTimeOffset := DateTimeToUnix(Now()) - (StrToInt64(JTimestamp.JsonValue.Value()) - FTimeOffset); // DateTimeToUnix is local timestamp - (PHP's UTC timestamp - offset of local to UTC)
-              frmControl.RequestID := StrToInt64(JLastID.JsonValue.Value());
-              ReportLog(Format('测试成功，本地-远程时间差%d秒 从%u开始接收网络弹幕',[FRemoteTimeOffset, frmControl.RequestID]));
-              Synchronize(procedure begin
-                with frmControl do begin
-                  Networking := True;
-                  RadioGroupModes.Enabled := False;
-                  editNetPassword.Enabled := False;
-                  editNetHost.Enabled := False;
-                  btnNetStart.Caption := '停止通信(&M)';
-                end;
-              end);
-            end
-            else if Assigned(JResult) then begin
-              ReportLog(Format('测试错误：服务器状态 %s',[JResult.JsonValue.Value()]));
-              Exit;
-            end
-            else begin
-              ReportLog('测试错误：服务器未返回状态');
-              Exit;
-            end;
-          except
-            ReportLog('测试错误：不合法的JSON格式');
-            {$IFDEF DEBUG}ReportLog(Response);{$ENDIF}
-            Exit;
-          end;
-        finally
-          LJSONObject.Free;
-        end;
-      end
-      else begin
-        ReportLog(Format('测试错误：HTTP返回值%u 返回长度 %u',[Worker.ResponseCode,Length(Response)]));
-        Exit;
+      FStopwatch := TStopwatch.StartNew;
+      try
+        Response := RequestJSON(Format('%s?action=fetch&key=%s&fromID=%d&totalc=%d',
+          [FURL, FKey, FNextID, FPoolCount]));
+      finally
+        FReqLastMS := FStopwatch.ElapsedMilliseconds;
+        Inc(FReqTotalMS, FReqLastMS);
+      end;
+      try
+        ReadLines(Response);
+      finally
+        Response.Free;
       end;
     except
-      on EIdConnectTimeout do begin
-        ReportLog('测试错误：连接超时');
-        Exit;
-      end;
-      on EIdReadTimeout do begin
-        ReportLog('测试错误：接收超时');
-        Exit;
-      end;
       on E: Exception do begin
-        ReportLog(Format('测试错误：[%s] %s',[E.ClassName,E.Message]));
-        Exit;
+        if Terminated then Exit;
+        if E is EIdConnectTimeout then Inc(FReqConnTCCount)
+        else if E is EIdReadTimeout then Inc(FReqReadTCCount)
+        else if E is EIdClosedSocket then Inc(FReqClosedCount)
+        else Inc(FReqErrCount);
+        ReportLog('轮询失败 ' + E.Message, logWarning);
+        Delay := FRetryDelay;
       end;
-    end;
-    // Main Loop
-    {$IFDEF DEBUG}ReportLog('进入主循环');{$ENDIF}
-    while True do begin
-      if Terminated then begin
-        {$IFDEF DEBUG}ReportLog('退出 #1');{$ENDIF}
-        Exit;
-      end
-      else
-        Sleep(FInterval);
-      if Terminated then begin
-        {$IFDEF DEBUG}ReportLog('退出 #2');{$ENDIF}
-        Exit;
-      end;
-      // Reload Configuration
-      ReadSharedConfiguration();
-      Inc(FReqCount);
-      FStopwatch.Start;
-      try
-        try
-          Response := Worker.Get(Format('%s?action=fetch&key=%s&fromID=%u&totalc=%u',[FURL,FKey,frmControl.RequestID,FPoolCount]));
-          FStopwatch.Stop;
-          ElaspedMS := FStopwatch.ElapsedMilliseconds;
-          FReqLastMS := ElaspedMS;
-          FReqTotalMS := FReqTotalMS + ElaspedMS;
-          if Assigned(Worker) and (Worker.ResponseCode = 200) and (Length(Response) > 0) then begin
-            try
-              ReadLines(Response, frmControl.RequestID);
-            except
-              on E: Exception do ReportLog(Format('循环JSON异常：[%s] %s',[E.ClassName,E.Message]));
-            end;
-          end
-          else begin
-            ReportLog(Format('循环错误：HTTP返回值%u 返回长度 %u',[Worker.ResponseCode,Length(Response)]));
-            Sleep(FRetryDelay);
-            Continue;
-          end;
-        except
-          on EIdConnectTimeout do begin
-            Inc(FReqConnTCCount);
-            Sleep(FRetryDelay);
-            Continue;
-          end;
-          on EIdReadTimeout do begin
-            Inc(FReqReadTCCount);
-            Sleep(FRetryDelay);
-            Continue;
-          end;
-          on EIdClosedSocket do begin
-            Inc(FReqClosedCount);
-            Sleep(FRetryDelay);
-            Continue;
-          end;
-          on E: Exception do begin
-            ReportLog(Format('其他异常：[%s] %s',[E.ClassName,E.Message]));
-            Inc(FReqErrCount);
-            Sleep(FRetryDelay);
-            Continue;
-          end;
-        end;
-      finally
-        FStopwatch.Stop;
-        FStopwatch.Reset;
-      end;
-    end;
-  except
-    on E: Exception do begin
-      {$IFDEF DEBUG}ReportLog(Format('异常%s "%s"',[E.ClassName,E.Message]));{$ENDIF}
-      Sleep(FInterval);
     end;
   end;
 end;
 
-procedure THTTPWorkerThread.ReadLines(var AResponse: string; var NextID: Int64);
+function THTTPWorkerThread.Filtered(const Content: string; const Patterns: TArray<string>): Boolean;
 var
-  LJsonArr: TJSONArray;
-  LJsonValue, LSubValue: TJSONValue;
-  LItem: TJSONValue;
-  LSubItem: TJSONObject;
-  ThisID, ImageSize: Int64;
-  RTime, LTime: TDateTime;
-  ThisAuthor: TCommentAuthor;
+  Pattern: string;
+begin
+  FHexie.Subject := Content;
+  for Pattern in Patterns do begin
+    if Trim(Pattern) = '' then Continue;
+    try
+      FHexie.RegEx := Pattern;
+      if FHexie.Match then Exit(True);
+    except
+      on E: Exception do ReportLog('正则表达式错误 ' + E.Message, logWarning);
+    end;
+  end;
+  Result := False;
+end;
+
+procedure THTTPWorkerThread.ReadLines(Response: TJSONValue);
+var
+  Value: TJSONValue;
+  Obj: TJSONObject;
+  ThisID, ImageSize, Number: Int64;
+  Received, LocalTime: TTime;
+  Author: TCommentAuthor;
   ThisFormat: TCommentFormat;
   ThisEffect: TCommentEffect;
-  ImageKey, ImageSignature, MsgType, Content, JsonKey: string;
-  HexieIndex: Integer;
-  ImagesCnt, SrvMessagesCnt: Cardinal;
-  TimeFound, IPFound, ContentFound, ImageFound, SrvMessageFound: Boolean;
+  Key, Signature, MsgType, Content, Field: string;
+  FontSize: Double;
+  Images, Messages: Integer;
+  Patterns: TArray<string>;
 begin
-  LTime := Now();
-  ThisFormat.DefaultName := True;
-  ThisFormat.DefaultSize := True;
-  ThisFormat.DefaultColor := True;
-  ThisFormat.DefaultStyle := True;
-  with ThisEffect do begin
-    Display := Scroll;
-    StayTime := frmControl.NetDefaultDuration;
-    RepeatCount := 1;
-    Speed := 0;
-  end;
-  ImagesCnt := 0;
-  SrvMessagesCnt := 0;
+  if not (Response is TJSONArray) then raise EConvertError.Create('fetch 响应应为数组');
+  HexieMutex.Acquire;
   try
-    LJsonArr := TJSONObject.ParseJSONValue(TEncoding.ASCII.GetBytes(AResponse),0) as TJSONArray;
+    Patterns := Hexie.ToStringArray;
+  finally
+    HexieMutex.Release;
+  end;
+  LocalTime := Now;
+  Images := 0;
+  Messages := 0;
+  for Value in TJSONArray(Response) do begin
+    if Terminated then Exit;
+    if not (Value is TJSONObject) then Continue;
+    Obj := TJSONObject(Value);
+    // Advance even past a filtered or malformed row so it cannot stall the batch.
+    if not TryJSONInteger(Obj, 'ID', 1, High(Int64), ThisID) then Continue;
+    if ThisID > FNextID then FNextID := ThisID;
     try
-      for LJsonValue in LJsonArr do begin
-        TimeFound := False;
-        IPFound := False;
-        ContentFound := False;
-        ImageFound := False;
-        SrvMessageFound := False;
-        ThisAuthor.Group := '';
-        ThisAuthor.Reference := '';
-        for LItem in TJSONArray(LJsonValue) do begin
-          JsonKey := TJSONPair(LItem).JsonString.Value;
-          if JsonKey = 'ID' then begin
-            ThisID := TJSONNumber(TJSONPair(LItem).JsonValue).AsInt64;
-            if ThisID > NextID then NextID := ThisID;
-          end;
-          if JsonKey = 'SID' then begin
-             ThisAuthor.Reference := TJSONPair(LItem).JsonValue.Value;
-          end;
-          if JsonKey = 'TS' then begin
-            RTime := UnixToDateTime(TJSONNumber(TJSONPair(LItem).JsonValue).AsInt64, False);
-            TimeFound := True;
-          end;
-          if JsonKey = 'IP' then begin
-            ThisAuthor.Source := TAuthorSource.Internet;
-            ThisAuthor.Address := TJSONPair(LItem).JsonValue.Value;
-            IPFound := True;
-          end;
-          if JsonKey = 'UG' then begin
-            ThisAuthor.Group := TJSONPair(LItem).JsonValue.Value;
-          end;
-          if JsonKey = 'IMG' then begin
-            LSubItem := TJSONObject(TJSONPair(LItem).JsonValue);
-            LSubValue := LSubItem.GetValue('KEY');
-            ImageKey := IfThen(Assigned(LSubValue), LSubValue.Value, '');
-            LSubValue := LSubItem.GetValue('SIZE');
-            ImageSize := IfThen(Assigned(LSubValue), TJSONNumber(LSubValue).AsInt, 0);
-            LSubValue := LSubItem.GetValue('SIGN');
-            ImageSignature := IfThen(Assigned(LSubValue), LSubValue.Value, '');
-            if (ImageKey <> '') and (ImageSize > 0) then begin
-              Inc(ImagesCnt);
-              ImageFound := True;
-            end;
-          end;
-          if JsonKey = 'SRV' then begin
-            LSubItem := TJSONObject(TJSONPair(LItem).JsonValue);
-            LSubValue := LSubItem.GetValue('TYPE');
-            MsgType := IfThen(Assigned(LSubValue), LSubValue.Value, '');
-            LSubValue := LSubItem.GetValue('MSG');
-            Content := IfThen(Assigned(LSubValue), LSubValue.Value, '');
-            if (MsgType <> '') and (Content <> '') then begin
-              Inc(SrvMessagesCnt);
-              SrvMessageFound := True;
-            end;
-          end;
-          if JsonKey = 'DM' then begin
-            Content := TJSONPair(LItem).JsonValue.Value;
-            ContentFound := True;
-          end;
-          if JsonKey = 'FN' then begin
-            ThisFormat.FontName := TJSONString(TJSONPair(LItem).JsonValue).Value;
-            ThisFormat.DefaultName := False;
-          end;
-          if JsonKey = 'FS' then begin
-            ThisFormat.FontSize := TJSONNumber(TJSONPair(LItem).JsonValue).AsDouble;
-            ThisFormat.DefaultSize := False;
-          end;
-          if JsonKey = 'FC' then begin
-            ThisFormat.FontColor := ColorToAlphaColor(WebColorStrToColor(TJSONPair(LItem).JsonValue.Value), FOpacity);
-            ThisFormat.DefaultColor := False;
-          end;
-          if JsonKey = 'DISPLAY' then begin
-            ThisEffect.Display := TCommentEffectType(TJSONNumber(TJSONPair(LItem).JsonValue).AsInt);
-          end;
-          if JsonKey = 'STAY' then begin
-            ThisEffect.StayTime := TJSONNumber(TJSONPair(LItem).JsonValue).AsInt;
-          end;
+      if not ReadAuthor(Obj, Author, Received) then Continue;
+      Content := JSONText(Obj, 'DM');
+      if Content <> '' then begin
+        if (Length(Content) > 4096) or Filtered(Content, Patterns) then Continue;
+        ThisFormat := Default(TCommentFormat);
+        ThisFormat.DefaultName := True;
+        ThisFormat.DefaultSize := True;
+        ThisFormat.DefaultColor := True;
+        ThisFormat.DefaultStyle := True;
+        ThisEffect := Default(TCommentEffect);
+        ThisEffect.Display := Scroll;
+        ThisEffect.StayTime := FDefaultDuration;
+        ThisEffect.RepeatCount := 1;
+
+        Field := JSONText(Obj, 'FN');
+        if (Field <> '') and (Field <> 'DEF_FN') and (Length(Field) <= 128) then begin
+          ThisFormat.FontName := Field;
+          ThisFormat.DefaultName := False;
         end;
-        if TimeFound and IPFound and ContentFound then begin
-          HexieMutex.Acquire;
-          try
-            try
-              FHexie.Subject := Content;
-              for HexieIndex := 0 to Hexie.Count - 1 do begin
-                FHexie.RegEx := Hexie.Strings[HexieIndex];
-                if FHexie.Match then begin
-                  ReportLog(Format('[PCRE] 已和谐来自%s的弹幕"%s"',[ThisAuthor.Address,Content]));
-                  Exit;
-                end;
-              end;
-            except
-              on E:Exception do begin
-                ReportLog('[PCRE] 正则表达式错误：'+E.Message);
-              end;
-            end;
-          finally
-            HexieMutex.Release;
-          end;
-          Synchronize(procedure begin
-            frmControl.AppendNetComment(ThisID, LTime, RTime, ThisAuthor, Content, ThisFormat, ThisEffect);
-          end);
-        end
-        else if TimeFound and IPFound and ImageFound then begin
-          Synchronize(procedure begin
-            frmImageManager.AddImageComment(ThisID, RTime, 0, ThisAuthor, ImageKey, ImageSignature, ImageSize);
-          end);
-        end
-        else if TimeFound and IPFound and SrvMessageFound then begin
-          Synchronize(procedure begin
-            frmMessages.AddSrvMessage(ThisID, RTime, ThisAuthor, MsgType, Content);
-          end);
+        if TryStrToFloat(JSONText(Obj, 'FS'), FontSize, TFormatSettings.Invariant) and
+           (FontSize >= 1) and (FontSize <= 256) then begin
+          ThisFormat.FontSize := FontSize;
+          ThisFormat.DefaultSize := False;
         end;
+        Field := JSONText(Obj, 'FC');
+        if (Field <> '') and (Field <> 'DEF_FC') and (Length(Field) <= 32) then begin
+          ThisFormat.FontColor := ColorToAlphaColor(WebColorStrToColor(Field), FOpacity);
+          ThisFormat.DefaultColor := False;
+        end;
+        if TryJSONInteger(Obj, 'DISPLAY', 0, Ord(High(TCommentEffectType)), Number) then
+          ThisEffect.Display := TCommentEffectType(Number);
+        if TryJSONInteger(Obj, 'STAY', 1, 600000, Number) then ThisEffect.StayTime := Number;
+        Synchronize(procedure
+          begin
+            if not Terminated and not frmControl.Closing then
+              frmControl.AppendNetComment(ThisID, LocalTime, Received, Author, Content, ThisFormat, ThisEffect);
+          end);
+      end
+      else if ReadImage(Obj, Key, Signature, ImageSize) then begin
+        Inc(Images);
+        Synchronize(procedure
+          begin
+            if not Terminated and not frmControl.Closing then
+              frmImageManager.AddImageComment(ThisID, Received, 0, Author, Key, Signature, ImageSize);
+          end);
+      end
+      else if ReadMessage(Obj, MsgType, Content) then begin
+        Inc(Messages);
+        Synchronize(procedure
+          begin
+            if not Terminated and not frmControl.Closing then
+              frmMessages.AddSrvMessage(ThisID, Received, Author, MsgType, Content);
+          end);
       end;
-    finally
-      LJsonArr.Free;
-    end;
-  except
-    on E: Exception do begin
-    ReportLog(Format('JSON 解析异常 %s "%s"',[E.ClassName,E.Message]));
-    Sleep(FInterval);
+    except
+      on E: Exception do ReportLog(Format('跳过 ID %d，%s', [ThisID, E.Message]), logWarning);
     end;
   end;
-  if (ImagesCnt > 0) or (SrvMessagesCnt > 0) then begin
-    {$IFDEF DEBUG}ReportLog('气泡弹出');{$ENDIF}
-    Synchronize(procedure begin
-      with frmControl do begin
-        TrayIcon.BalloonTitle := '新的图片或会场消息';
-        TrayIcon.BalloonHint := Format('刚才接收到%u条图片，%u个会场消息。', [ImagesCnt, SrvMessagesCnt]);
-        TrayIcon.ShowBalloonHint;
-      end;
-    end);
-  end;
-end;
-
-procedure THTTPWorkerThread.ReportLog(Info: string; Level: TLogType = logInfo);
-begin
-  if Assigned(frmLog) then frmLog.LogAdd(Info, 'HTTP', Level);
-end;
-
-procedure THTTPWorkerThread.ReadSharedConfiguration;
-begin
-  {HTTPSharedMutex.Acquire;
-  try}
-  with frmConfig do begin
-    FInterval := IntegerItems['HTTP.Interval'];
-    FOpacity := IntegerItems['NetComment.Opacity'];
-
-    Worker.ConnectTimeout := IntegerItems['HTTP.ConnTimeout'];
-    Worker.ReadTimeout := IntegerItems['HTTP.RecvTimeout'];
-
-    FRetryDelay := IntegerItems['HTTP.RetryDelay'];
-  end;
-  FPoolCount := frmControl.CommentPool.Count;
-  {finally
-    HTTPSharedMutex.Release;
-  end;}
+  if (Images > 0) or (Messages > 0) then
+    Synchronize(procedure
+      begin
+        if Terminated or frmControl.Closing then Exit;
+        frmControl.TrayIcon.BalloonTitle := '新的图片或会场消息';
+        frmControl.TrayIcon.BalloonHint := Format('刚才接收到%u条图片，%u个会场消息。', [Images, Messages]);
+        frmControl.TrayIcon.ShowBalloonHint;
+      end);
 end;
 
 end.

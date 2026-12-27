@@ -143,6 +143,9 @@ begin
   begin
     try
       FileSize := Size;
+      X := 0;
+      Y := 0;
+      if Size < 10 then Exit;
       Position := 0;
       Read(X, 2);
       if (X <> $D8FF) then

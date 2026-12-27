@@ -169,6 +169,7 @@ type
   private
     { Private declarations }
     FStopping, FClosing: Boolean;
+    FImageWorker, FMessageWorker: THTTPJobThread;
     CCWindowShow, CCWindowWorking, Fetching, AddOCWorking : Boolean;
     DispatchKey : WPARAM;
     XMLDelay : Integer;
@@ -226,7 +227,7 @@ type
     DThread: TDispatchThread;
     HThread: THTTPWorkerThread;
     TCPThread: TCPClientThread;
-    RequestID: Int64;
+    function SubmitJob(Action: THTTPAction; ID: Int64 = 0; const ImageKey: string = ''): Boolean;
     // New Procedures
     procedure UpdateListView(const CommentID: Integer); // called by AppendListView
     procedure AppendListView(const AComment: TComment);
@@ -268,7 +269,7 @@ implementation
 
 {$R *.dfm}
 uses
-  SetupForm, HexieForm, DemoForm, ImageMgrForm, MsgViewForm, ImageViewForm, HTTPMsgWorker;
+  SetupForm, HexieForm, DemoForm, ImageMgrForm, MsgViewForm, ImageViewForm, HTTPMsgWorker, HTTPImageWorker;
 
 procedure TfrmControl.AppendListView(const AComment: TComment);
 begin
@@ -530,6 +531,25 @@ begin
   end;
 end;
 
+function TfrmControl.SubmitJob(Action: THTTPAction; ID: Int64; const ImageKey: string): Boolean;
+begin
+  if FStopping or FClosing then Exit(False);
+  if Action in [MessageList, MessageDone] then begin
+    if not Assigned(FMessageWorker) then begin
+      FMessageWorker := THTTPMsgWorker.Create;
+      FMessageWorker.Start;
+    end;
+    Result := FMessageWorker.Submit(Action, ID);
+  end
+  else begin
+    if not Assigned(FImageWorker) then begin
+      FImageWorker := THTTPImageWorker.Create;
+      FImageWorker.Start;
+    end;
+    Result := FImageWorker.Submit(Action, ID, ImageKey);
+  end;
+end;
+
 procedure TfrmControl.TerminateThreads;
 begin
   if FStopping then Exit;
@@ -538,6 +558,8 @@ begin
   if Assigned(RThread) then RThread.Terminate;
   if Assigned(UThread) then UThread.Terminate;
   if Assigned(HThread) then HThread.Terminate;
+  if Assigned(FImageWorker) then FImageWorker.Terminate;
+  if Assigned(FMessageWorker) then FMessageWorker.Terminate;
   if Assigned(TCPThread) then TCPThread.Terminate;
   DispatchEvent.SetEvent;
   RenderWake.SetEvent;
@@ -552,7 +574,7 @@ var
   Msg: TMsg;
 begin
   if not Assigned(Worker) then Exit(True);
-  if not Worker.Started then Worker.Start;
+  if Worker.Suspended then Worker.Start;
   Deadline := GetTickCount64 + 15000;
   while WaitForSingleObject(Worker.Handle, 0) = WAIT_TIMEOUT do begin
     // Deliver synchronous window messages as well as Delphi callbacks.
@@ -572,13 +594,20 @@ var
   Item: TLiveComment;
 begin
   Result := WaitForWorker(DThread) and WaitForWorker(RThread) and WaitForWorker(UThread)
-    and WaitForWorker(HThread) and WaitForWorker(TCPThread);
+    and WaitForWorker(HThread) and WaitForWorker(TCPThread)
+    and WaitForWorker(FImageWorker) and WaitForWorker(FMessageWorker);
   if not Result then Exit; // Leave shared data alive for an outstanding worker.
   FreeAndNil(DThread);
   FreeAndNil(RThread);
   FreeAndNil(UThread);
   FreeAndNil(HThread);
   FreeAndNil(TCPThread);
+  FreeAndNil(FImageWorker);
+  FreeAndNil(FMessageWorker);
+  if not FClosing then begin
+    frmImageManager.ActionLoadListOKExecute(Self);
+    frmMessages.NotifyListCompleted;
+  end;
   DrainFrames;
   FreeAndNil(RenderSpaceS);
   FreeAndNil(UpdateS);
@@ -616,7 +645,6 @@ begin
   ClearedItemCount := 0;
   XMLDelay := 0;
   ListViewOffset := 0;
-  RequestID := 0;
   //Set Internal Time as System Time
   InternalTime := Time();
   InternalTimeOffset := 0;
@@ -724,7 +752,8 @@ begin
   RRunning := False;
   URunning := False;
 
-  if Networking and (CommMode = 2) and Assigned(TCPThread) and TCPThread.Finished then
+  if Networking and (((CommMode = 2) and Assigned(TCPThread) and TCPThread.Finished) or
+     ((CommMode = 1) and Assigned(HThread) and HThread.Finished)) then
     btnNetStartClick(Self);
   TimeNow := Time();
   if CommentPool.Count > 0 then begin
@@ -1420,9 +1449,14 @@ begin
           end;
         end;
         LogEvent('创建并启动HTTP线程');
-        HThread := THTTPWorkerThread.Create(editNetHost.Text,
-          NetPassword,TimeZoneBias,
-          {$IFDEF DEBUG}APP_DIR+'HTTP.log'{$ELSE}''{$ENDIF}); // Auto Start!
+        HThread := THTTPWorkerThread.Create(editNetHost.Text, NetPassword,
+          {$IFDEF DEBUG}APP_DIR+'HTTP.log'{$ELSE}''{$ENDIF});
+        HThread.Start;
+        Networking := True;
+        RadioGroupModes.Enabled := False;
+        editNetPassword.Enabled := False;
+        editNetHost.Enabled := False;
+        btnNetStart.Caption := '停止通信(&M)';
       end;
       2: begin
         if Assigned(TCPThread) then begin

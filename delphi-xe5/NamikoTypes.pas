@@ -1,4 +1,4 @@
-unit NamikoTypes;
+﻿unit NamikoTypes;
 
 interface
 
@@ -133,6 +133,7 @@ type
     FImageKey: string;
     FDownloaded: Boolean;
   public
+    class function FileNameForKey(const Key: string): string; static;
     function GetImageFileName(): string;
     property ImageKey: string read FImageKey;
     property ImageFile: string read GetImageFileName;
@@ -155,6 +156,8 @@ type
 type
   TSrvMessageCollection = TObjectDictionary<Int64, TSrvMessage>;
 
+
+function IsValidImageKey(const Key: string): Boolean;
 
 implementation
 
@@ -231,6 +234,27 @@ begin
   FID := TInterlocked.Increment(MaxID);
 end;
 
+function IsValidImageKey(const Key: string): Boolean;
+var
+  C: Char;
+  Name: string;
+begin
+  if (Key = '') or (Length(Key) > 128) then Exit(False);
+  for C in Key do
+    if not CharInSet(C, ['a'..'z', 'A'..'Z', '0'..'9', '_', '-']) then Exit(False);
+  // Windows resolves these device names even with a .jpg extension.
+  Name := UpperCase(Key);
+  Result := (Name <> 'CON') and (Name <> 'PRN') and (Name <> 'AUX') and (Name <> 'NUL') and
+    not ((Length(Name) = 4) and CharInSet(Name[4], ['0'..'9']) and
+      ((Copy(Name, 1, 3) = 'COM') or (Copy(Name, 1, 3) = 'LPT')));
+end;
+
+class function TImageComment.FileNameForKey(const Key: string): string;
+begin
+  if not IsValidImageKey(Key) then raise EArgumentException.Create('非法图片键名');
+  Result := IncludeTrailingPathDelimiter(ImageDir) + Key + '.jpg';
+end;
+
 constructor TImageComment.Create(Key: string);
 
 begin
@@ -246,10 +270,8 @@ var
 begin
   FDownloaded := FileExists(GetImageFileName());
   if FDownloaded then begin
-    JPEGDimensions(GetImageFileName(), FileSize, X, Y);
-    if FileSize < 1024 then begin
-      FDownloaded := False;
-    end;
+    FDownloaded := JPEGDimensions(GetImageFileName, FileSize, X, Y) and
+      (X > 0) and (Y > 0) and (Int64(X) * Y <= 32 * 1024 * 1024);
     Width := X;
     Height := Y;
   end;
@@ -261,7 +283,7 @@ end;
 
 function TImageComment.GetImageFileName(): string;
 begin
-  Result := ImageDir + FImageKey + '.jpg';
+  Result := FileNameForKey(FImageKey);
 end;
 
 end.
