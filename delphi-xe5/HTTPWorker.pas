@@ -117,9 +117,35 @@ begin
 end;
 
 function ParseUTF8JSON(const Bytes: TBytes): TJSONValue;
+const
+  MaxNesting = 64;
+var
+  B: Byte;
+  Depth: Integer;
+  Quoted, Escaped: Boolean;
 begin
   if (Length(Bytes) = 0) or not TEncoding.UTF8.IsBufferValid(Pointer(Bytes), Length(Bytes)) then
     raise EConvertError.Create('无效的 UTF-8 数据');
+  // The RTL parser descends recursively. Bound nesting before it constructs the tree.
+  Depth := 0;
+  Quoted := False;
+  Escaped := False;
+  for B in Bytes do begin
+    if Quoted then begin
+      if Escaped then Escaped := False
+      else if B = Ord('\') then Escaped := True
+      else if B = Ord('"') then Quoted := False;
+      Continue;
+    end;
+    case B of
+      Ord('"'): Quoted := True;
+      Ord('['), Ord('{'): Inc(Depth);
+      Ord(']'), Ord('}'): Dec(Depth);
+    end;
+    if (Depth < 0) or (Depth > MaxNesting) then
+      raise EConvertError.Create('JSON 嵌套层数无效');
+  end;
+  if Quoted or (Depth <> 0) then raise EConvertError.Create('JSON 数据不完整');
   Result := TJSONObject.ParseJSONValue(Bytes, 0, True);
   if not Assigned(Result) then raise EConvertError.Create('无效的 JSON 数据');
 end;

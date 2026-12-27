@@ -20,7 +20,6 @@ type
     procedure btnPCRETestClick(Sender: TObject);
   private
     { Private declarations }
-    Hexier: TPerlRegEx;
     procedure ReportLog(Info: string; Level: TLogType = logInfo);
   public
     { Public declarations }
@@ -80,26 +79,22 @@ end;
 
 function TfrmWordList.Hexied(Content: string): Boolean;
 var
-  i : Integer;
+  Pattern: string;
+  Hexier: TPerlRegEx;
 begin
-  Result := False;
-  Hexier := TPerlRegEx.Create();
+  Hexier := TPerlRegEx.Create;
   try
-    try
-      Hexier.Subject := Content;
-      for i := 0 to HexieList.Lines.Count - 1 do begin
-        if Trim(HexieList.Lines[i]) = '' then Continue;
-        Hexier.RegEx := HexieList.Lines[i];
-        if Hexier.Match then begin
-          Result := True;
-          Exit;
-        end;
-      end;
-    except
-      on E: Exception do begin
-        ReportLog('正则表达式错误：' + E.Message, logException);
+    Hexier.Subject := Content;
+    for Pattern in HexieList.Lines do begin
+      if Trim(Pattern) = '' then Continue;
+      try
+        Hexier.RegEx := Pattern;
+        if Hexier.Match then Exit(True);
+      except
+        on E: Exception do ReportLog('正则表达式错误：' + E.Message, logException);
       end;
     end;
+    Result := False;
   finally
     Hexier.Free;
   end;
