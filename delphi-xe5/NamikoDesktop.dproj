@@ -75,9 +75,10 @@
         <Base>true</Base>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
-        <Icon_MainIcon>NamikoDesktop_Icon2.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon2.ico')">NamikoDesktop_Icon2.ico</Icon_MainIcon>
         <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
         <SanitizedProjectName>NamikoDesktop</SanitizedProjectName>
+        <DCC_UnitSearchPath>..\library\IGDIPlus_7_0;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_SymbolReferenceInfo>1</DCC_SymbolReferenceInfo>
         <DCC_DebugInformation>true</DCC_DebugInformation>
         <DCC_ImageBase>00400000</DCC_ImageBase>
@@ -104,14 +105,14 @@
         <VerInfo_Locale>1033</VerInfo_Locale>
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
-        <Icon_MainIcon>NamikoDesktop_Icon.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon.ico')">NamikoDesktop_Icon.ico</Icon_MainIcon>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64)'!=''">
         <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <DCC_Namespace>System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;$(DCC_Namespace)</DCC_Namespace>
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
-        <Icon_MainIcon>NamikoDesktop_Icon.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon.ico')">NamikoDesktop_Icon.ico</Icon_MainIcon>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1)'!=''">
         <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
@@ -122,7 +123,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
         <VerInfo_Build>104</VerInfo_Build>
-        <Icon_MainIcon>NamikoDesktop_Icon3.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon3.ico')">NamikoDesktop_Icon3.ico</Icon_MainIcon>
         <VerInfo_AutoGenVersion>false</VerInfo_AutoGenVersion>
         <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
         <VerInfo_MajorVer>2</VerInfo_MajorVer>
@@ -135,7 +136,7 @@
         <VerInfo_Release>0</VerInfo_Release>
         <VerInfo_Build>0</VerInfo_Build>
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
-        <Icon_MainIcon>NamikoDesktop_Icon3.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon3.ico')">NamikoDesktop_Icon3.ico</Icon_MainIcon>
         <AppEnableRuntimeThemes>true</AppEnableRuntimeThemes>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2)'!=''">
@@ -145,7 +146,7 @@
         <DCC_Optimize>false</DCC_Optimize>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_Win32)'!=''">
-        <Icon_MainIcon>NamikoDesktop_Icon4.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon4.ico')">NamikoDesktop_Icon4.ico</Icon_MainIcon>
         <DCC_Define>PUREPASCAL;$(DCC_Define)</DCC_Define>
         <VerInfo_Build>0</VerInfo_Build>
         <VerInfo_Locale>1033</VerInfo_Locale>
@@ -165,7 +166,7 @@
         <VerInfo_Build>0</VerInfo_Build>
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
         <VerInfo_Release>0</VerInfo_Release>
-        <Icon_MainIcon>NamikoDesktop_Icon.ico</Icon_MainIcon>
+        <Icon_MainIcon Condition="Exists('NamikoDesktop_Icon.ico')">NamikoDesktop_Icon.ico</Icon_MainIcon>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_3_Win64)'!=''">
         <AppEnableHighDPI>true</AppEnableHighDPI>
