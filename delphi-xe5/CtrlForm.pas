@@ -168,6 +168,7 @@ type
 
   private
     { Private declarations }
+    FStopping, FClosing: Boolean;
     CCWindowShow, CCWindowWorking, Fetching, AddOCWorking : Boolean;
     DispatchKey : WPARAM;
     XMLDelay : Integer;
@@ -176,7 +177,9 @@ type
 
     procedure CreateCommentWindow();
     procedure StartThreads();
-    procedure TerminateThreads();
+    procedure TerminateThreads;
+    function FinishThreads: Boolean;
+    procedure DrainFrames;
     function FindCommentLocked(CommentID: Integer): TComment;
     procedure SafeFontName(var FontName: string; Fallback: string);
   public
@@ -236,6 +239,7 @@ type
     procedure LoadSetting();
     procedure ReloadControls();
     // Old Procedures
+    property Closing: Boolean read FClosing;
     procedure LogEvent(Info: string; Level: TLogType = logInfo);
   end;
 
@@ -246,12 +250,13 @@ var
   CommentPoolMutex, LiveCommentPoolMutex, UpdateQueueMutex: TCriticalSection;
   UpdateLockEvent: TLightweightEvent;
   DispatchEvent, RenderWake: TEvent;
-  UpdateS: TSemaphore;
+  UpdateS, RenderSpaceS: TSemaphore;
   // Comment Layered Window
   CCWnd,hInst: THandle;
   CCWinClass: TWndClassEx; // WNDCLASSEX wndcls;
   CCWinPos: TRect;
 
+function WaitForWorker(Worker: TThread): Boolean;
 function EncrypKey(Src: string; Key: string): string;
 function UncrypKey(Src: string; Key: string): string;
 
@@ -396,11 +401,8 @@ end;
 
 procedure TfrmControl.CreateCommentWindow;
 var
-  hdcTemp,hdcScreen,m_hdcMemory: HDC;
-  hBitMap: Winapi.Windows.HBITMAP;
-  blend: BLENDFUNCTION;      //这种结构的混合控制通过指定源和目标位图的混合功能
-  ptWinPos,ptSrc: TPoint;
-  sizeWindow: SIZE;
+  Initial: TRenderUnit;
+  Bits: Pointer;
 begin
   if CCWnd > 0 then Exit; // Already Created
   hInst := GetModuleHandle(nil); // HINSTANCE hInstance=AfxGetInstanceHandle();
@@ -425,7 +427,7 @@ begin
   end;
 
   CCWnd := CreateWindowEx(
-    WS_EX_TOOLWINDOW or WS_EX_TOPMOST or WS_EX_LAYERED, //扩展的窗口风格.
+    WS_EX_TOOLWINDOW or WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TRANSPARENT, //扩展的窗口风格.
     CCWinClass.lpszClassName, //类名.
     'Hello Window', //窗口标题.
     WS_POPUP or WS_VISIBLE, //窗口风格.
@@ -441,99 +443,153 @@ begin
     LogEvent('弹幕窗体创建失败', logError)
   else
   begin
-    hdcTemp := GetDC(CCWnd);
-    m_hdcMemory := CreateCompatibleDC(hdcTemp);
-    hBitMap := CreateCompatibleBitmap(hdcTemp,CCWinPos.Width,CCWinPos.Height);
-    SelectObject(m_hdcMemory,hBitMap);
-    with blend do begin
-      BlendOp := AC_SRC_OVER;     //把源图片覆盖到目标之上
-      BlendFlags := 0;
-      AlphaFormat := AC_SRC_ALPHA;//每个像素有各自的alpha通道
-      SourceConstantAlpha := Trunc(100 * 2.55);  //源图片的透明度
+    Initial := Default(TRenderUnit);
+    try
+      try
+        Initial.Allocate(CCWinPos.Width, CCWinPos.Height, Bits);
+        ZeroMemory(Bits, CCWinPos.Width * CCWinPos.Height * 4);
+        Initial.Present(CCWnd, CCWinPos, 255);
+      finally
+        Initial.Release;
+      end;
+    except
+      on E: Exception do begin
+        LogEvent(E.Message, logError);
+        DestroyWindow(CCWnd);
+        CCWnd := 0;
+      end;
     end;
-    ptWinPos := Point(0,0);
-    sizeWindow.cx := CCWinPos.Width;
-    sizeWindow.cy := CCWinPos.Height;
-    ptSrc := Point(0,0);
-    hdcScreen := GetDC(CCWnd);
-    UpdateLayeredWindow(CCWnd,   //分层窗口的句柄
-                        hdcScreen,     //屏幕的DC句柄
-                        @ptWinPos,     //分层窗口新的屏幕坐标
-                        @sizeWindow,   //分层窗口新的大小
-                        m_hdcMemory,   //用来定义分层窗口的表面DC句柄
-                        @ptSrc,        //分层窗口在设备上下文的位置
-                        0,             //合成分层窗口时使用指定颜色键值
-                        @blend,        //在分层窗口进行组合时的透明度值
-                        ULW_ALPHA);    //使用pblend为混合功能
-    //---------------------开始：释放和删除--------------------------------------
-    ReleaseDC(CCWnd,hdcScreen);
-    ReleaseDC(CCWnd,hdcTemp);
-    DeleteObject(hBitMap);
-    DeleteDC(m_hdcMemory);
+  end;
+end;
+
+procedure TfrmControl.DrainFrames;
+var
+  Frame: TRenderUnit;
+begin
+  if not Assigned(UpdateQueue) then Exit;
+  UpdateQueueMutex.Acquire;
+  try
+    while UpdateQueue.Count > 0 do begin
+      Frame := UpdateQueue.Dequeue;
+      Frame.Release;
+    end;
+  finally
+    UpdateQueueMutex.Release;
   end;
 end;
 
 procedure TfrmControl.StartThreads;
+const
+  FrameBudget = 256 * 1024 * 1024;
 var
-  CreateD, CreateR, CreateU: Boolean;
+  Depth: Integer;
+  FrameBytes: Int64;
 begin
-  if not SysReady then begin
-    LogEvent('未就绪状态，无法启动线程', logError);
+  if not SysReady or FClosing then Exit;
+  if Assigned(DThread) or Assigned(RThread) or Assigned(UThread) then begin
+    if not FStopping and Assigned(DThread) and not DThread.Finished and
+       Assigned(RThread) and not RThread.Finished and
+       Assigned(UThread) and not UThread.Finished then Exit;
+    TerminateThreads;
+    if not FinishThreads then Exit;
+  end;
+  DrainFrames;
+  FrameBytes := Int64(CCWinPos.Width) * CCWinPos.Height * 4;
+  if (CCWinPos.Width <= 0) or (CCWinPos.Height <= 0) or
+     (FrameBytes > FrameBudget div 2) then begin
+    LogEvent('窗口尺寸超出帧缓冲区限制', logError);
     Exit;
   end;
-  CreateD := True;
-  CreateR := True;
-  CreateU := True;
-  if Assigned(DThread) then begin
-    if DThread.Finished then
-      DThread.Free()
-    else
-      CreateD := False;
-  end;
-  if CreateD then begin
+  Depth := EnsureRange(EnsureRange(frmConfig.IntegerItems['Display.BufferLength'], 0, 6000) *
+    EnsureRange(frmConfig.IntegerItems['Display.ReferenceFPS'], 1, 1000) div 1000, 2, 4);
+  // One additional bitmap can be in the presenter while the queue refills.
+  Depth := Min(Depth, Integer(FrameBudget div FrameBytes) - 1);
+  LogEvent(Format('帧缓冲区长度 %d', [Depth]));
+  UpdateQueue.Capacity := Depth;
+  UpdateLockEvent.SetEvent;
+  BtnFreezing.Caption := '冻结显示(&Z)';
+  btnEscAll.Caption := '紧急屏蔽(&N)';
+  ShowWindow(CCWnd, SW_SHOWNOACTIVATE);
+  try
+    // Reserve one extra semaphore count for the shutdown wake-up.
+    RenderSpaceS := TSemaphore.Create(nil, Depth, Depth + 1, '');
+    UpdateS := TSemaphore.Create(nil, 0, Depth + 1, '');
     DThread := TDispatchThread.Create(
       EnsureRange(frmConfig.IntegerItems['Pool.DispatchSince'], 0, 600) * 1000, 300,
       EnsureRange(frmConfig.IntegerItems['Pool.DispatchCycle'], 1, 1000), CommentPool, LiveCommentPool);
-    LogEvent('创建调度线程');
-    DThread.Start;
-  end;
-  if Assigned(RThread) then begin
-    if RThread.Finished then
-      RThread.Free()
-    else
-      CreateR := False;
-  end;
-  if CreateR then begin
-    RThread := TRenderThread.Create(CCWnd,CCWinPos.Width,CCWinPos.Height,LiveCommentPool,UpdateQueue);
-    LogEvent('创建绘制线程');
-    RThread.Start;
-  end;
-  if Assigned(UThread) then begin
-    if UThread.Finished then
-      UThread.Free()
-    else
-      CreateU := False;
-  end;
-  if CreateU then begin
-    UThread := TUpdateThread.Create(CCWnd,CCWinPos,UpdateQueue);
-    LogEvent('创建显示线程');
+    RThread := TRenderThread.Create(CCWinPos.Width, CCWinPos.Height, LiveCommentPool, UpdateQueue);
+    UThread := TUpdateThread.Create(CCWnd, CCWinPos, UpdateQueue);
+    UpdateCaption;
     UThread.Start;
+    RThread.Start;
+    DThread.Start;
+  except
+    TerminateThreads;
+    FinishThreads;
+    raise;
   end;
 end;
 
 procedure TfrmControl.TerminateThreads;
 begin
-  if Assigned(DThread) and DThread.Started then DThread.Terminate;
-  if Assigned(RThread) and RThread.Started then RThread.Terminate;
+  if FStopping then Exit;
+  FStopping := True;
+  if Assigned(DThread) then DThread.Terminate;
+  if Assigned(RThread) then RThread.Terminate;
+  if Assigned(UThread) then UThread.Terminate;
+  if Assigned(HThread) then HThread.Terminate;
+  if Assigned(TCPThread) then TCPThread.Terminate;
   DispatchEvent.SetEvent;
   RenderWake.SetEvent;
   UpdateLockEvent.SetEvent;
-  if Assigned(UThread) and UThread.Started then begin
-    UThread.Terminate;
-    UpdateS.Release; // Empty Operation
+  if Assigned(UpdateS) then UpdateS.Release;
+  if Assigned(RenderSpaceS) then RenderSpaceS.Release;
+end;
+
+function WaitForWorker(Worker: TThread): Boolean;
+var
+  Deadline: UInt64;
+  Msg: TMsg;
+begin
+  if not Assigned(Worker) then Exit(True);
+  if not Worker.Started then Worker.Start;
+  Deadline := GetTickCount64 + 15000;
+  while WaitForSingleObject(Worker.Handle, 0) = WAIT_TIMEOUT do begin
+    // Deliver synchronous window messages as well as Delphi callbacks.
+    PeekMessage(Msg, 0, 0, 0, PM_NOREMOVE);
+    CheckSynchronize(10);
+    if GetTickCount64 >= Deadline then begin
+      frmLog.LogAdd('等待线程超时 ' + Worker.ClassName, '控制', logWarning);
+      Exit(False);
+    end;
   end;
-  if Assigned(HThread) and HThread.Started then HThread.Terminate;
-  if Assigned(TCPThread) and TCPThread.Started then TCPThread.Terminate;
+  TThread.RemoveQueuedEvents(Worker);
+  Result := True;
+end;
+
+function TfrmControl.FinishThreads: Boolean;
+var
+  Item: TLiveComment;
+begin
+  Result := WaitForWorker(DThread) and WaitForWorker(RThread) and WaitForWorker(UThread)
+    and WaitForWorker(HThread) and WaitForWorker(TCPThread);
+  if not Result then Exit; // Leave shared data alive for an outstanding worker.
+  FreeAndNil(DThread);
+  FreeAndNil(RThread);
+  FreeAndNil(UThread);
+  FreeAndNil(HThread);
+  FreeAndNil(TCPThread);
+  DrainFrames;
+  FreeAndNil(RenderSpaceS);
+  FreeAndNil(UpdateS);
+  if Assigned(LiveCommentPool) then begin
+    for Item in LiveCommentPool do begin
+      Item.Body.Status := Removed;
+      if not FClosing then UpdateListView(Item.Body.ID);
+    end;
+    LiveCommentPool.Clear;
+  end;
+  FStopping := False;
 end;
 
 procedure TfrmControl.FormCreate(Sender: TObject);
@@ -594,7 +650,6 @@ begin
   CommentPool := TCommentCollection.Create(True);
   LiveCommentPool := TLiveCommentCollection.Create(True);
   UpdateQueue := TRenderUnitQueue.Create();
-  UpdateQueue.Capacity := 1024;
   LogEvent('创建弹幕池和临时空间');
   CreateCommentWindow;
   if CCWnd = 0 then begin
@@ -620,23 +675,18 @@ begin
 
 procedure TfrmControl.FormDestroy(Sender: TObject);
 begin
+  FClosing := True;
   SysReady := False;
-  UnRegisterHotKey(handle,DispatchKey);
+  TimerGeneral.Enabled := False;
+  IdUDPServerCCRecv.Active := False;
+  UnRegisterHotKey(Handle, DispatchKey);
   GlobalDeleteAtom(DispatchKey);
-  FreeAndNil(DThread);
-  FreeAndNil(RThread);
-  FreeAndNil(UThread);
-  FreeAndNil(HThread);
-  FreeAndNil(TCPThread);
-  CommentPoolMutex.Acquire;
-  FreeAndNil(CommentPool);
-  CommentPoolMutex.Release;
-  LiveCommentPoolMutex.Acquire;
+  TerminateThreads;
+  // Destruction cannot be cancelled. Keep pumping if an OS call is still pending.
+  while not FinishThreads do CheckSynchronize(10);
   FreeAndNil(LiveCommentPool);
-  LiveCommentPoolMutex.Release;
-  UpdateQueueMutex.Acquire;
+  FreeAndNil(CommentPool);
   FreeAndNil(UpdateQueue);
-  UpdateQueueMutex.Release;
   if CCWnd > 0 then DestroyWindow(CCWnd);
 end;
 
@@ -754,6 +804,7 @@ begin
       RThread.MTitleFontSize := MTitleFontSize;
       RThread.MTitleFontColor := MTitleFontColor;
       RThread.MDoUpdate := True;
+      RenderWake.SetEvent;
     finally
       GraphicSharedMutex.Release;
     end;
@@ -791,6 +842,7 @@ procedure TfrmControl.ButtonTerminateThreadClick(Sender: TObject);
 begin
   if Networking then btnNetStart.Click;
   TerminateThreads;
+  FinishThreads;
 end;
 
 procedure TfrmControl.btnOpenFilterClick(Sender: TObject);
@@ -807,11 +859,22 @@ end;
 procedure TfrmControl.btnEscAllClick(Sender: TObject);
 begin
   if not Assigned(UThread) then Exit;
-  UThread.MEscape := not UThread.MEscape;
-  if btnEscAll.Caption = '紧急屏蔽(&N)' then
-    btnEscAll.Caption := '解除屏蔽(&N)'
-  else
+  GraphicSharedMutex.Acquire;
+  try
+    UThread.MEscape := not UThread.MEscape;
+  finally
+    GraphicSharedMutex.Release;
+  end;
+  // Hide immediately even if a frozen/idle presenter has no new frame.
+  if UThread.MEscape then begin
+    ShowWindow(CCWnd, SW_HIDE);
+    btnEscAll.Caption := '解除屏蔽(&N)';
+  end
+  else begin
+    ShowWindow(CCWnd, SW_SHOWNOACTIVATE);
     btnEscAll.Caption := '紧急屏蔽(&N)';
+  end;
+  UpdateCaption;
 end;
 
 procedure TfrmControl.btnExitClick(Sender: TObject);
@@ -1150,7 +1213,6 @@ end;
 
 procedure TfrmControl.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
-  TerminateThreads;
   SaveSetting;
   SysReady := False;
   frmConfig.Close;
@@ -1163,6 +1225,13 @@ begin
   {$IFNDEF DEBUG}
   CanClose := Boolean(Application.MessageBox('确认?','退出',MB_ICONQUESTION + MB_YESNO) = IDYES);
   {$ENDIF}
+  if not CanClose then Exit;
+  FClosing := True;
+  if Networking then btnNetStart.Click;
+  IdUDPServerCCRecv.Active := False;
+  TerminateThreads;
+  CanClose := FinishThreads;
+  if not CanClose then FClosing := False;
 end;
 
 procedure TfrmControl.btnHideCtrlClick(Sender: TObject);
@@ -1278,6 +1347,7 @@ end;
 
 procedure TfrmControl.btnNetStartClick(Sender: TObject);
 begin
+  if (FClosing or FStopping) and not Networking then Exit;
   if Networking then begin
     case RadioGroupModes.ItemIndex of
       0: begin
@@ -1530,7 +1600,6 @@ initialization
   UpdateQueueMutex := TCriticalSection.Create;
   DispatchEvent := TEvent.Create(nil, False, False, '');
   RenderWake := TEvent.Create(nil, False, False, '');
-  UpdateS := TSemaphore.Create(nil, 0, 1024, '');
   UpdateLockEvent := TLightweightEvent.Create;
   UpdateLockEvent.SetEvent;
 
@@ -1543,7 +1612,8 @@ finalization
   UpdateQueueMutex.Free();
   DispatchEvent.Free;
   RenderWake.Free;
-  UpdateS.Free();
+  UpdateS.Free;
+  RenderSpaceS.Free;
   UpdateLockEvent.Free;
   CoUninitialize();
 

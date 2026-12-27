@@ -308,7 +308,7 @@ begin
   MyConfig.Add(TIntegerConfiguration.Create('Pool','DispatchCycle','调度最大周期(ms)',5,0,1000,5));
   MyConfig.Add(TIntegerConfiguration.Create('Pool','DispatchSince','允许调度已过期弹幕秒数(s)',5,0,600,1));
   MyConfig.Add(TIntegerConfiguration.Create('Pool','NetDelay','网络弹幕延迟显示时间(ms)',4000,0,10000,1000));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','BufferLength','渲染缓冲区大小(ms)',2000,200,6000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','BufferLength','渲染缓冲区目标时长(ms)，最多4帧并受内存限制',100,0,6000,10));
   MyConfig.Add(TBooleanConfiguration.Create('Display','AutoMonitor','自动定位次监视器', True));
   MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowLeft','弹幕窗口顶点X坐标',0,-99999,99999,10));
   MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowTop','弹幕窗口顶点Y坐标',0,-99999,99999,10));

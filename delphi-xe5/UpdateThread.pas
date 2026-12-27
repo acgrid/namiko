@@ -4,18 +4,16 @@ interface
 
 uses
   System.Classes, Winapi.Windows, System.SysUtils, System.Types, System.Diagnostics,
-  NamikoTypes, LogForm, CfgForm;
+  System.Math, NamikoTypes, LogForm, CfgForm;
 
 type
   TUpdateThread = class(TThread)
     MEscape: Boolean;
     constructor Create(Handle: HWND; CCRect: TRect; var Queue: TRenderUnitQueue);
-    destructor Destroy(); override;
   protected
     FHandle: HWND;
     FRect: TRect;
-    FBlend: BLENDFUNCTION;
-    FQueue: PRenderUnitQueue;
+    FQueue: TRenderUnitQueue;
     FRefFPS, FCriticalInterval, FMinInterval, FMaxInterval: Integer;
     FStopwatch, FSleepwatch: TStopwatch;
     FSCount, FSElaspedMS, FWOverFPS, FWOverMin, FWOverMax: Int64;
@@ -34,50 +32,19 @@ implementation
 
 uses
   CtrlForm;
-{
-  Important: Methods and properties of objects in visual components can only be
-  used in a method called using Synchronize, for example,
-
-      Synchronize(UpdateCaption);
-
-  and UpdateCaption could look like,
-
-    procedure TUpdateThread.UpdateCaption;
-    begin
-      Form1.Caption := 'Updated in a thread';
-    end;
-
-    or
-
-    Synchronize( 
-      procedure 
-      begin
-        Form1.Caption := 'Updated in thread via an anonymous method' 
-      end
-      )
-    );
-    
-  where an anonymous method is passed.
-  
-  Similarly, the developer can call the Queue method with similar parameters as 
-  above, instead passing another TThread class as the first parameter, putting
-  the calling thread in a queue with the other thread.
-    
-}
-
-{ TUpdateThread }
 
 constructor TUpdateThread.Create(Handle: HWND; CCRect: TRect; var Queue: TRenderUnitQueue);
 begin
+  inherited Create(True);
   FHandle := Handle;
   FRect := CCRect;
   MEscape := False;
   if not Assigned(Queue) then raise Exception.Create('Render unit queue is not initialized.');
-  FQueue := @Queue;
+  FQueue := Queue;
   with frmConfig do begin
-    FRefFPS := IntegerItems['Display.ReferenceFPS'];
-    FMinInterval := IntegerItems['Display.MinInterval'];
-    FMaxInterval := IntegerItems['Display.MaxInterval'];
+    FRefFPS := EnsureRange(IntegerItems['Display.ReferenceFPS'], 1, 1000);
+    FMinInterval := EnsureRange(IntegerItems['Display.MinInterval'], 1, 1000);
+    FMaxInterval := EnsureRange(IntegerItems['Display.MaxInterval'], FMinInterval, 1000);
   end;
   FCriticalInterval := 1000 div FRefFPS;
   ReportLog(Format('帧间隔 %u ms',[FCriticalInterval]));
@@ -89,110 +56,55 @@ begin
   FWOverFPS := 0;
   FWOverMin := 0;
   FWOverMax := 0;
-  inherited Create(True);
-  Priority := tpTimeCritical;
-end;
-
-destructor TUpdateThread.Destroy;
-begin
-  FStopwatch.Stop;
-  FSleepwatch.Stop;
-  inherited Destroy();
 end;
 
 procedure TUpdateThread.Execute;
 var
-  FormOffsetPoint, FormDCPoint, FormEscapePoint: TPoint;
   CurrentRenderUnit: TRenderUnit;
-  WindowSize: SIZE;
-  ScreenHDC: HDC;
-  BeforeRender, RenderElasped, RenderDelay: Int64;
-//  MPC_HWND: HWND;
+  Elapsed, Delay: Integer;
+  Alpha: Byte;
 begin
   NameThreadForDebugging('Update');
-  { Place thread code here }
-  // Mutex
-  {ReportLog('[Update] Acquire Initial Mutex');
-  GraphicSharedMutex.Acquire;
-  ReportLog('[Update] Acquired Initial Mutex');
-  GraphicSharedMutex.Release;
-  ReportLog('[Update] Released Initial Mutex'); }
-  // Initial Structures
-  with FBlend do begin
-    BlendOp := AC_SRC_OVER;     //把源图片覆盖到目标之上
-    BlendFlags := 0;
-    AlphaFormat := AC_SRC_ALPHA; //每个像素有各自的alpha通道
-    SourceConstantAlpha := 255;
-  end;
-  FormDCPoint := Point(0,0);
-  FormOffsetPoint := Point(FRect.Left,FRect.Top);
-  FormEscapePoint := Point(FRect.Width,FRect.Width);
-  WindowSize.cx := FRect.Width;
-  WindowSize.cy := FRect.Height;
-  ReportLog('进入主循环');
-  // Main Loop
-  FStopwatch.Start;
-  while True do begin
-    if Self.Terminated then begin // Signalled to be terminated
-      // Possible clean up
-      // Clear Update Queue is done before starting threads
-      {$IFDEF DEBUG}ReportLog('退出 #1');{$ENDIF}
-      Exit;
-    end;
-    FStopwatch.Stop;
-    BeforeRender := FStopwatch.ElapsedMilliseconds;
-    UpdateS.Acquire; // Queue is MAYBE not empty
-    if Self.Terminated then begin // Signalled to be terminated
-      {$IFDEF DEBUG}ReportLog('退出 #2');{$ENDIF}
-      Exit;
-    end;
-    FStopwatch.Start;
-    Inc(FSCount);
-    CurrentRenderUnit.hDC := 0; // Default value to marked as unsuccessful
+  while not Terminated do begin
+    UpdateS.Acquire;
+    if Terminated then Exit;
     UpdateQueueMutex.Acquire;
-    if FQueue.Count > 0 then CurrentRenderUnit := FQueue.Dequeue; // Confirm REALLY there is anything
-    UpdateQueueMutex.Release;
-    if CurrentRenderUnit.hDC = 0 then Continue; // MAYBE queue is really empty OR parent thread is call me to exit
-    ScreenHDC := GetDC(FHandle);
-//    MPC_HWND := FindWindow(nil, 'Media Player Classic Home Cinema');
-//    SetWindowPos(MPC_HWND, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_SHOWWINDOW or SWP_NOACTIVATE);
-//    if MPC_HWND <> 0 then SetWindowPos(MPC_HWND, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_SHOWWINDOW or SWP_NOACTIVATE);
     try
-      if MEscape then
-        UpdateLayeredWindow(FHandle,ScreenHDC,@FormEscapePoint,@WindowSize,CurrentRenderUnit.hDC,@FormDCPoint,0,@FBlend,ULW_ALPHA)
-      else begin
-        UpdateLockEvent.WaitFor();
-        UpdateLayeredWindow(FHandle,ScreenHDC,@FormOffsetPoint,@WindowSize,CurrentRenderUnit.hDC,@FormDCPoint,0,@FBlend,ULW_ALPHA);
+      if FQueue.Count = 0 then Continue;
+      CurrentRenderUnit := FQueue.Dequeue;
+    finally
+      UpdateQueueMutex.Release;
+    end;
+    try
+      RenderSpaceS.Release;
+      UpdateLockEvent.WaitFor;
+      if Terminated then Exit;
+      FStopwatch := TStopwatch.StartNew;
+      GraphicSharedMutex.Acquire;
+      try
+        if MEscape then Alpha := 0 else Alpha := 255;
+      finally
+        GraphicSharedMutex.Release;
+      end;
+      try
+        CurrentRenderUnit.Present(FHandle, FRect, Alpha);
+      except
+        on E: Exception do ReportLog(E.Message, logError);
       end;
     finally
-      ReleaseDC(FHandle,ScreenHDC);
-      ReleaseDC(FHandle,CurrentRenderUnit.hSrcDC);
-      DeleteObject(CurrentRenderUnit.hBitmap);
-      DeleteDC(CurrentRenderUnit.hDC);
+      CurrentRenderUnit.Release;
     end;
-    FStopwatch.Stop;
-    RenderElasped := FStopwatch.ElapsedMilliseconds;
-    FStopwatch.Reset;
-    FStopwatch.Start;
-    FSElaspedMS := FSElaspedMS + RenderElasped;
-    RenderElasped := (RenderElasped - BeforeRender) + (SElaspedMS div FSCount - FCriticalInterval); // This time +- Average offset
-    if RenderElasped > FCriticalInterval then begin
-      // FPS too high to meet
-      Inc(FWOverFPS);
-    end
+    Inc(FSCount);
+    Elapsed := FStopwatch.ElapsedMilliseconds;
+    Delay := FCriticalInterval - Elapsed;
+    if Delay <= 0 then
+      Inc(FWOverFPS)
     else begin
-      RenderDelay := FCriticalInterval - RenderElasped;
-      if RenderDelay > FMaxInterval then begin
-        RenderDelay := FMaxInterval;
-        Inc(FWOverMax);
-      end
-      else
-      if RenderDelay < FMinInterval then begin
-        RenderDelay := FMinInterval;
-        Inc(FWOverMin);
-      end;
-      AccurateSleep(RenderDelay);
+      if Delay < FMinInterval then Inc(FWOverMin);
+      if Delay > FMaxInterval then Inc(FWOverMax);
+      AccurateSleep(EnsureRange(Delay, FMinInterval, FMaxInterval));
     end;
+    Inc(FSElaspedMS, FStopwatch.ElapsedMilliseconds);
   end;
 end;
 
@@ -203,7 +115,7 @@ begin
       FSleepwatch.Start;
       Sleep(1);
       FSleepwatch.Stop;
-    until (FSleepwatch.ElapsedMilliseconds >= Millisecond);
+    until Terminated or (FSleepwatch.ElapsedMilliseconds >= Millisecond);
   finally
     FSleepwatch.Stop;
     FSleepwatch.Reset;

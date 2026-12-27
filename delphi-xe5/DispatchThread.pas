@@ -9,7 +9,7 @@ uses
 type
   TDispatchThread = class(TThread)
     MDiscardBefore: Cardinal; // Discard comments older than N msec
-    MAcceptAfter, Cycle: Cardinal;   // Accept comments newer than N msec
+    MAcceptAfter: Cardinal;   // Accept comments newer than N msec
   constructor Create(DiscardBefore: Cardinal; AcceptAfter, Cycle: Cardinal;
     var RefMainPool: TCommentCollection; var RefLivePool: TLiveCommentCollection);
   protected
@@ -82,6 +82,7 @@ begin
   Live := TLiveComment.Create;
   try
     Live.Body := AComment;
+    Live.Effect := AComment.Effect;
     LiveCommentPoolMutex.Acquire;
     try
       FLivePool.Add(Live);

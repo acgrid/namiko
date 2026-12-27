@@ -3,7 +3,7 @@ unit NamikoTypes;
 interface
 
 uses
-  Winapi.Windows, System.UITypes, System.Generics.Collections;
+  Winapi.Windows, System.Types, System.UITypes, System.Generics.Collections;
 
 type
   TLogType = (logDebug, logInfo, logWarning, logError, logException);
@@ -28,9 +28,9 @@ type
 type
   TCommentEffect = record
     Display: TCommentEffectType;
-    StayTime: SmallInt;
+    StayTime: Integer;
     RepeatCount: SmallInt;
-    Speed: SmallInt;
+    Speed: Integer;
   end;
 type
   TCommentFormat = record
@@ -86,6 +86,7 @@ type
 type
   TLiveComment = class(TObject)
     Body: TComment;
+    Effect: TCommentEffect; // private copy, mutated only by the renderer
     Status: TLiveCommentStatus;
     ChannelLayer: Integer;
     ChannelFrom: Integer;
@@ -106,9 +107,10 @@ type
 // TRenderUnit & TRenderUnitQueue
 type
   TRenderUnit = record
-    hSrcDC: HDC;
-    hDC: HDC;
     hBitmap: HBITMAP;
+    procedure Allocate(Width, Height: Integer; out Bits: Pointer);
+    procedure Present(Window: HWND; const Bounds: TRect; Alpha: Byte);
+    procedure Release;
   end;
 type
   TRenderUnitQueue = TQueue<TRenderUnit>;
@@ -157,6 +159,71 @@ type
 implementation
 
 uses System.SysUtils, System.SyncObjs, JPEGUtils;
+
+procedure TRenderUnit.Allocate(Width, Height: Integer; out Bits: Pointer);
+var
+  Info: TBitmapInfo;
+begin
+  if (Width <= 0) or (Height <= 0) or (Int64(Width) * Height > 32 * 1024 * 1024) then
+    raise ERangeError.CreateFmt('Invalid frame dimensions %d x %d', [Width, Height]);
+  Info := Default(TBitmapInfo);
+  with Info.bmiHeader do begin
+    biSize := SizeOf(TBitmapInfoHeader);
+    biWidth := Width;
+    biHeight := -Height;
+    biPlanes := 1;
+    biBitCount := 32;
+    biCompression := BI_RGB;
+  end;
+  hBitmap := CreateDIBSection(0, Info, DIB_RGB_COLORS, Bits, 0, 0);
+  if hBitmap = 0 then RaiseLastOSError;
+end;
+
+// Only the presenting thread selects the DIB into a DC.
+procedure TRenderUnit.Present(Window: HWND; const Bounds: TRect; Alpha: Byte);
+var
+  DestDC, SourceDC: HDC;
+  OldBmp: HGDIOBJ;
+  Blend: BLENDFUNCTION;
+  Origin, Dest: TPoint;
+  Dimensions: TSize;
+begin
+  Origin := Point(0, 0);
+  Dest := Bounds.TopLeft;
+  Dimensions := Bounds.Size;
+  Blend.BlendOp := AC_SRC_OVER;
+  Blend.BlendFlags := 0;
+  Blend.AlphaFormat := AC_SRC_ALPHA;
+  Blend.SourceConstantAlpha := Alpha;
+  DestDC := GetDC(Window);
+  if DestDC = 0 then RaiseLastOSError;
+  try
+    SourceDC := CreateCompatibleDC(DestDC);
+    if SourceDC = 0 then RaiseLastOSError;
+    try
+      OldBmp := SelectObject(SourceDC, hBitmap);
+      if OldBmp = 0 then RaiseLastOSError;
+      try
+        if not UpdateLayeredWindow(Window, DestDC, @Dest, @Dimensions, SourceDC,
+          @Origin, 0, @Blend, ULW_ALPHA) then RaiseLastOSError;
+      finally
+        SelectObject(SourceDC, OldBmp);
+      end;
+    finally
+      DeleteDC(SourceDC);
+    end;
+  finally
+    ReleaseDC(Window, DestDC);
+  end;
+end;
+
+procedure TRenderUnit.Release;
+begin
+  if hBitmap <> 0 then begin
+    DeleteObject(hBitmap);
+    hBitmap := 0;
+  end;
+end;
 
 constructor TComment.Create;
 begin
