@@ -22,73 +22,51 @@ end;
 implementation
 
 uses
-  CtrlForm;
+  System.Classes, CtrlForm, HTTPWorker;
 
 { TUDPHandleThread }
 
 function ParseFormatData(const JFormat: TJSONObject): TCommentFormat;
 var
-  JFontName, JFontSize, JFontColor, JFontStyle: TJSONPair;
-  AFontName, AFontSize, AFontColor, AFontStyle: string;
-const
-  DEFAULT_FONTNAME = 'DEF_FN';
-  DEFAULT_FONTSIZE = 'DEF_FS';
-  DEFAULT_FONTCOLOR = 'DEF_FC';
-  DEFAULT_FONTSTYLE = 'DEF_FP';
+  Field: string;
+  Size: Double;
 begin
-  JFontName := JFormat.Get('N');
-  JFontSize := JFormat.Get('S');
-  JFontColor := JFormat.Get('C');
-  JFontStyle := JFormat.Get('D');
-  if Assigned(JFontName) then begin
-    AFontName := JFontName.JsonValue.Value();
-    if AFontName = DEFAULT_FONTNAME then
-      Result.DefaultName := True
-    else begin
-      Result.DefaultName := False;
-      Result.FontName := AFontName;
-    end;
-  end
-    else Result.DefaultName := True;
-  if Assigned(JFontSize) then begin
-    AFontSize := JFontSize.JsonValue.Value();
-    if AFontSize = DEFAULT_FONTSIZE then
-      Result.DefaultSize := True
-    else begin
-      Result.DefaultSize := False;
-      Result.FontSize := StrToFloat(AFontSize);
-    end;
-  end
-  else
-    Result.DefaultSize := True;
-  if Assigned(JFontColor) then begin
-    AFontColor := JFontColor.JsonValue.Value();
-    if AFontColor = DEFAULT_FONTCOLOR then
-      Result.DefaultColor := True
-    else begin
-      Result.DefaultColor := False;
-      Result.FontColor := StringToAlphaColor(AFontColor);
-    end;
-  end
-  else
-    Result.DefaultColor := True;
-  if Assigned(JFontStyle) then begin
-    AFontStyle := JFontStyle.JsonValue.Value();
-    if AFontStyle = DEFAULT_FONTSTYLE then
-      Result.DefaultStyle := True
-    else begin
-      Result.DefaultStyle := False;
-      Result.FontStyle := 0; // Manually set to NORMAL
-    end;
-  end
-  else
-    Result.DefaultStyle := True;
+  Result := Default(TCommentFormat);
+  Result.DefaultName := True;
+  Result.DefaultSize := True;
+  Result.DefaultColor := True;
+  Result.DefaultStyle := True;
+  Field := JSONText(JFormat, 'N');
+  if (Field <> '') and (Field <> 'DEF_FN') and (Length(Field) <= 128) then begin
+    Result.DefaultName := False;
+    Result.FontName := Field;
+  end;
+  if TryStrToFloat(JSONText(JFormat, 'S'), Size, TFormatSettings.Invariant) and
+     (Size >= 1) and (Size <= 256) then begin
+    Result.DefaultSize := False;
+    Result.FontSize := Size;
+  end;
+  Field := JSONText(JFormat, 'C');
+  if (Field <> '') and (Field <> 'DEF_FC') and (Length(Field) <= 32) then begin
+    Result.FontColor := StringToAlphaColor(Field);
+    Result.DefaultColor := False;
+  end;
+  Field := JSONText(JFormat, 'D');
+  if (Field <> '') and (Field <> 'DEF_FP') then begin
+    Result.DefaultStyle := False;
+    Result.FontStyle := 0;
+  end;
 end;
 
 constructor TUDPHandleThread.Create(AOwner: TIdUDPServer; ABinding: TIdSocketHandle);
 begin
   inherited Create(AOwner, ABinding);
-  FNetPassword := frmControl.NetPassword;
+  SharedConfigurationMutex.Acquire;
+  try
+    FNetPassword := frmControl.NetPassword;
+  finally
+    SharedConfigurationMutex.Release;
+  end;
 end;
 
 procedure TUDPHandleThread.Run;
@@ -132,131 +110,120 @@ end;
 
 procedure TUDPHandleThread.UDPRead;
 var
+  Root: TJSONValue;
+  Obj, Response: TJSONObject;
   Request, Content: string;
-  Len: Cardinal;
+  Count: Integer;
+  Timestamp: Int64;
   LTime, RTime: TDateTime;
-  LJSONObject, RJSONObject: TJSONObject;
-  JRequest, JAuth, JContent, JSource, JTime: TJSONPair; // Confirm: Memory Leak?
-  ThisAuthor: TCommentAuthor;
-  ThisFormat: TCommentFormat;
-  ThisEffect: TCommentEffect;
+  Author: TCommentAuthor;
+  Style: TCommentFormat;
+
+  procedure Reject(const Status, Field, Detail: string);
+  begin
+    Response.AddPair('Result', Status);
+    Response.AddPair(Field, Detail);
+    UDPResponse(Response);
+  end;
+
 begin
-  LJSONObject := TJsonObject.Create;
+  Response := TJSONObject.Create;
   try
-    RJSONObject := TJsonObject.Create;
     try
-      LJSONObject.Parse(BytesOf(FBuffer,Length(FBuffer)), 0);
-      JRequest := LJSONObject.Get('Request');
-      if Assigned(JRequest) then begin
-        Request := JRequest.JsonValue.Value();
-        LTime := Now();
-        if Request = 'Query' then begin
-          CommentPoolMutex.Acquire; // CS: Read the comment count
-          try
-            Len := frmControl.CommentPool.Count;
-          finally
-            CommentPoolMutex.Release;
-          end;
-          RJSONObject.AddPair('Result','QueryOK');
-          RJSONObject.AddPair('CommentCount',IntToStr(Len));
-          RJSONObject.AddPair('LocalTime',TimeToStr(LTime));
-          UDPResponse(RJSONObject);
-        end
-        else if Request = 'Data' then begin
-          JAuth := LJSONObject.Get('Auth');
-          if Assigned(JAuth) then begin // Check Auth Key
-            if JAuth.JsonValue.Value() <> FNetPassword then begin
-              RJSONObject.AddPair('Result','Rejected');
-              RJSONObject.AddPair('Reason','Key dismatch');
-              UDPResponse(RJSONObject);
-              Exit;
-            end;
-          end
-          else begin
-            RJSONObject.AddPair('Result','Bad Request');
-            RJSONObject.AddPair('Debug','Missing Auth Field');
-            UDPResponse(RJSONObject);
-            Exit; // Finally block will be executed. Do not be afraid
-          end;
-          JContent := LJSONObject.Get('DM');
-          if Assigned(JContent) then begin
-            Content := JContent.JsonValue.Value();
-            Len := Length(Content);
-            if Len = 0 then begin
-              RJSONObject.AddPair('Result','Rejected');
-              RJSONObject.AddPair('Reason','Empty Content');
-              UDPResponse(RJSONObject);
-              Exit;
-            end;
-            if Len > 1000 then begin // TODO
-              RJSONObject.AddPair('Result','Rejected');
-              RJSONObject.AddPair('Reason','Large Content');
-              UDPResponse(RJSONObject);
-              Exit;
-            end;
-            // Hexie Test
-          end
-          else begin
-            RJSONObject.AddPair('Result','Bad Request');
-            RJSONObject.AddPair('Debug','Missing Content Field');
-            UDPResponse(RJSONObject);
-            Exit;
-          end;
-          JSource := LJSONObject.Get('IP');
-          if Assigned(JSource) then begin
-            ThisAuthor.Source := TAuthorSource.Internet;
-            ThisAuthor.Address := JSource.JsonValue.Value();
-          end
-          else begin
-            RJSONObject.AddPair('Result','Bad Request');
-            RJSONObject.AddPair('Debug','Missing Source Field');
-            UDPResponse(RJSONObject);
-            Exit;
-          end;
-          JTime := LJSONObject.Get('TS');
-          if Assigned(JTime) then begin
-            RTime := UnixToDateTime(StrToInt64(JTime.JsonValue.Value()));
-          end
-          else begin
-            RJSONObject.AddPair('Result','Bad Request');
-            RJSONObject.AddPair('Debug','Missing Time Field');
-            UDPResponse(RJSONObject);
-            Exit;
-          end;
-          ThisFormat := ParseFormatData(LJSONObject);
-          // Response
-          RJSONObject.AddPair('Result','Recvived');
-          RJSONObject.AddPair('Length',IntToStr(Len));
-          UDPResponse(RJSONObject);
-          with ThisEffect do begin
-            Display := Scroll;
-            StayTime := frmControl.NetDefaultDuration;
-            RepeatCount := 1;
-            Speed := 0;
-          end;
-          // Construct the record and sync to Main thread
-          Synchronize(procedure begin
-            frmControl.AppendNetComment(0, LTime, RTime, ThisAuthor, Content, ThisFormat, ThisEffect);
-          end);
-        end
-        else begin
-          RJSONObject.AddPair('Result','Bad Request');
-          RJSONObject.AddPair('Debug','Unknown Request Type: '+Request);
-          UDPResponse(RJSONObject);
-          Exit;
-        end
-      end
-      else begin
-        RJSONObject.AddPair('Result','Bad Request');
-        RJSONObject.AddPair('Debug','Missing Request Field');
-        UDPResponse(RJSONObject);
+      Root := ParseUTF8JSON(BytesOf(FBuffer, Length(FBuffer)));
+    except
+      on E: EConvertError do begin
+        Reject('Bad Request', 'Debug', 'Invalid JSON');
         Exit;
       end;
+    end;
+    try
+      if not (Root is TJSONObject) then begin
+        Reject('Bad Request', 'Debug', 'Missing Request Field');
+        Exit;
+      end;
+      Obj := TJSONObject(Root);
+      Request := JSONText(Obj, 'Request');
+      LTime := Now;
+      if Request = 'Query' then begin
+        CommentPoolMutex.Acquire;
+        try
+          Count := frmControl.CommentPool.Count;
+        finally
+          CommentPoolMutex.Release;
+        end;
+        Response.AddPair('Result', 'QueryOK');
+        Response.AddPair('CommentCount', IntToStr(Count));
+        Response.AddPair('LocalTime', TimeToStr(LTime));
+        UDPResponse(Response);
+        Exit;
+      end;
+      if Request <> 'Data' then begin
+        if Request = '' then Reject('Bad Request', 'Debug', 'Missing Request Field')
+        else Reject('Bad Request', 'Debug', 'Unknown Request Type: ' + Request);
+        Exit;
+      end;
+      if not (Obj.GetValue('Auth') is TJSONString) then begin
+        Reject('Bad Request', 'Debug', 'Missing Auth Field');
+        Exit;
+      end;
+      if JSONText(Obj, 'Auth') <> FNetPassword then begin
+        Reject('Rejected', 'Reason', 'Key dismatch');
+        Exit;
+      end;
+      if not (Obj.GetValue('DM') is TJSONString) then begin
+        Reject('Bad Request', 'Debug', 'Missing Content Field');
+        Exit;
+      end;
+      Content := JSONText(Obj, 'DM');
+      if Content = '' then begin
+        Reject('Rejected', 'Reason', 'Empty Content');
+        Exit;
+      end;
+      if Length(Content) > 1000 then begin
+        Reject('Rejected', 'Reason', 'Large Content');
+        Exit;
+      end;
+      Author := Default(TCommentAuthor);
+      Author.Source := Internet;
+      Author.Address := JSONText(Obj, 'IP');
+      if Author.Address = '' then begin
+        Reject('Bad Request', 'Debug', 'Missing Source Field');
+        Exit;
+      end;
+      if not TryJSONInteger(Obj, 'TS', 0, MaxUnixTime, Timestamp) then begin
+        Reject('Bad Request', 'Debug', 'Missing Time Field');
+        Exit;
+      end;
+      RTime := UnixToDateTime(Timestamp);
+      try
+        Style := ParseFormatData(Obj);
+      except
+        on E: EConvertError do begin
+          Reject('Bad Request', 'Debug', 'Invalid Format');
+          Exit;
+        end;
+      end;
+      // The misspelling is part of the existing wire protocol.
+      Response.AddPair('Result', 'Recvived');
+      Response.AddPair('Length', IntToStr(Length(Content)));
+      UDPResponse(Response);
+      TThread.Queue(Self, procedure
+        var
+          Effect: TCommentEffect;
+        begin
+          if not Assigned(frmControl) or frmControl.Closing then Exit;
+          Effect := Default(TCommentEffect);
+          Effect.Display := Scroll;
+          Effect.StayTime := frmControl.NetDefaultDuration;
+          Effect.RepeatCount := 1;
+          frmControl.AppendNetComment(0, LTime, RTime, Author, Content, Style, Effect);
+        end);
     finally
-      RJSONObject.Free;
+      Root.Free;
     end;
   finally
-    LJSONObject.Free;
+    Response.Free;
   end;
 end;
 
