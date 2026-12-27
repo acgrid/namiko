@@ -1,4 +1,4 @@
-unit InfoWindow;
+ï»¿unit InfoWindow;
 
 interface
 
@@ -91,40 +91,40 @@ begin
   CCWinClass.style := CS_DBLCLKS or CS_HREDRAW or CS_VREDRAW; //wndcls.style=CS_DBLCLKS|CS_HREDRAW|CS_VREDRAW;
   CCWinClass.hInstance := WindowInstance; //wndcls.hInstance=hInstance;
   CCWinClass.lpfnWndProc := @DefWindowProc; //wndcls.lpfnWndProc=::DefWindowProc;
-  CCWinClass.cbClsExtra := 0; //ÒÔÏÂÁ½¸öÓòÓÃÓÚÔÚÀà½á¹¹ºÍWindowsÄÚ²¿±£´æµÄ´°¿Ú½á¹¹
-  CCWinClass.cbWndExtra := 0; //ÖĞÔ¤ÁôÒ»Ğ©¶îÍâ¿Õ¼ä.
+  CCWinClass.cbClsExtra := 0; //ä»¥ä¸‹ä¸¤ä¸ªåŸŸç”¨äºåœ¨ç±»ç»“æ„å’ŒWindowså†…éƒ¨ä¿å­˜çš„çª—å£ç»“æ„
+  CCWinClass.cbWndExtra := 0; //ä¸­é¢„ç•™ä¸€äº›é¢å¤–ç©ºé—´.
   CCWinClass.hIcon := 0; // wndcls.hIcon=NULL;
   CCWinClass.hIconsm := 0;
   CCWinClass.hCursor := LoadCursor(0, IDC_Arrow); // wndcls.hCursor=::LoadCursor(NULL,IDC_ARROW);
-  //GetStockObject »ñÈ¡Ò»¸öÍ¼ĞÎ¶ÔÏó,ÔÚÕâÀïÊÇ»ñÈ¡»æÖÆ´°¿Ú±³¾°µÄË¢×Ó,·µ»ØÒ»¸ö°×É«Ë¢  ×ÓµÄ¾ä±ú.
+  //GetStockObject è·å–ä¸€ä¸ªå›¾å½¢å¯¹è±¡,åœ¨è¿™é‡Œæ˜¯è·å–ç»˜åˆ¶çª—å£èƒŒæ™¯çš„åˆ·å­,è¿”å›ä¸€ä¸ªç™½è‰²åˆ·  å­çš„å¥æŸ„.
   CCWinClass.hbrBackground := HBRUSH(COLOR_BTNFACE+1); // wndcls.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
   CCWinClass.lpszMenuName := nil; //wndcls.lpszMenuName=NULL;
 
-  //ÏòWindows ×¢²á´°¿ÚÀà.
-  if RegisterClassEx(CCWinClass) = 0 then raise Exception.Create('ĞÅÏ¢´°ÌåÀà×¢²áÊ§°Ü');
+  //å‘Windows æ³¨å†Œçª—å£ç±».
+  if RegisterClassEx(CCWinClass) = 0 then raise Exception.Create('ä¿¡æ¯çª—ä½“ç±»æ³¨å†Œå¤±è´¥');
   // MultiMonitor
   DesiredMonitorID := GetCfgInteger('Display.InfoWindowMonitor');
   if DesiredMonitorID >= Screen.MonitorCount then DesiredMonitorID := Screen.MonitorCount - 1;
   MyMonitor := Screen.Monitors[DesiredMonitorID];
-  frmControl.Log(Format('ÔËĞĞÓÚÏÔÊ¾Æ÷%u(%d,%d)[%ux%u]', [DesiredMonitorID, MyMonitor.Left, MyMonitor.Top, MyMonitor.Width, MyMonitor.Height]));
+  frmControl.Log(Format('è¿è¡Œäºæ˜¾ç¤ºå™¨%u(%d,%d)[%ux%u]', [DesiredMonitorID, MyMonitor.Left, MyMonitor.Top, MyMonitor.Width, MyMonitor.Height]));
   WindowRect := TRect.Create(TPoint.Create(MyMonitor.Left, MyMonitor.Top), MyMonitor.Width, MyMonitor.Height);
-  frmControl.Log(Format('ĞÅÏ¢´°¿ÚÎ»ÖÃ(%d,%d)[%ux%u]', [WindowRect.Left, WindowRect.Top, WindowRect.Width, WindowRect.Height]));
+  frmControl.Log(Format('ä¿¡æ¯çª—å£ä½ç½®(%d,%d)[%ux%u]', [WindowRect.Left, WindowRect.Top, WindowRect.Width, WindowRect.Height]));
 
   frmControl.InfoHWND := CreateWindowEx(
-    WS_EX_TOOLWINDOW or WS_EX_TOPMOST or WS_EX_LAYERED, //À©Õ¹µÄ´°¿Ú·ç¸ñ.
-    CCWinClass.lpszClassName, //ÀàÃû.
-    'Hello Window', //´°¿Ú±êÌâ.
-    WS_POPUP or WS_VISIBLE, //´°¿Ú·ç¸ñ.
-    WindowRect.Left, //´°¿Ú×óÉÏ½ÇÏà¶ÔÓÚÆÁÄ»×óÉÏ½ÇµÄ³õÊ¼Î»ÖÃx.
-    WindowRect.Top, //....ÓÒy.
-    WindowRect.Width, //´°¿Ú¿í¶Èx.
-    WindowRect.Height, //´°¿Ú¸ß¶Èy.
-    0, //¸¸´°¿Ú¾ä±ú.
-    0, //´°¿Ú²Ëµ¥¾ä±ú.
-    WindowInstance, //³ÌĞòÊµÀı¾ä±ú.
-    nil); //´´½¨²ÎÊıÖ¸Õë.
+    WS_EX_TOOLWINDOW or WS_EX_TOPMOST or WS_EX_LAYERED, //æ‰©å±•çš„çª—å£é£æ ¼.
+    CCWinClass.lpszClassName, //ç±»å.
+    'Hello Window', //çª—å£æ ‡é¢˜.
+    WS_POPUP or WS_VISIBLE, //çª—å£é£æ ¼.
+    WindowRect.Left, //çª—å£å·¦ä¸Šè§’ç›¸å¯¹äºå±å¹•å·¦ä¸Šè§’çš„åˆå§‹ä½ç½®x.
+    WindowRect.Top, //....å³y.
+    WindowRect.Width, //çª—å£å®½åº¦x.
+    WindowRect.Height, //çª—å£é«˜åº¦y.
+    0, //çˆ¶çª—å£å¥æŸ„.
+    0, //çª—å£èœå•å¥æŸ„.
+    WindowInstance, //ç¨‹åºå®ä¾‹å¥æŸ„.
+    nil); //åˆ›å»ºå‚æ•°æŒ‡é’ˆ.
   if frmControl.InfoHWND = 0 then
-    raise Exception.Create('µ¯Ä»´°Ìå´´½¨Ê§°Ü')
+    raise Exception.Create('å¼¹å¹•çª—ä½“åˆ›å»ºå¤±è´¥')
   else
   begin
     hdcTemp := GetDC(frmControl.InfoHWND);
@@ -132,26 +132,26 @@ begin
     hBitMap := CreateCompatibleBitmap(hdcTemp,WindowRect.Width,WindowRect.Height);
     SelectObject(m_hdcMemory,hBitMap);
     with blend do begin
-      BlendOp := AC_SRC_OVER;     //°ÑÔ´Í¼Æ¬¸²¸Çµ½Ä¿±êÖ®ÉÏ
+      BlendOp := AC_SRC_OVER;     //æŠŠæºå›¾ç‰‡è¦†ç›–åˆ°ç›®æ ‡ä¹‹ä¸Š
       BlendFlags := 0;
-      AlphaFormat := AC_SRC_ALPHA;//Ã¿¸öÏñËØÓĞ¸÷×ÔµÄalphaÍ¨µÀ
-      SourceConstantAlpha := 255;  //Ô´Í¼Æ¬µÄÍ¸Ã÷¶È
+      AlphaFormat := AC_SRC_ALPHA;//æ¯ä¸ªåƒç´ æœ‰å„è‡ªçš„alphaé€šé“
+      SourceConstantAlpha := 255;  //æºå›¾ç‰‡çš„é€æ˜åº¦
     end;
     ptWinPos := Point(0,0);
     sizeWindow.cx := WindowRect.Width;
     sizeWindow.cy := WindowRect.Height;
     ptSrc := Point(0,0);
     hdcScreen := GetDC(frmControl.InfoHWND);
-    UpdateLayeredWindow(frmControl.InfoHWND,   //·Ö²ã´°¿ÚµÄ¾ä±ú
-                        hdcScreen,     //ÆÁÄ»µÄDC¾ä±ú
-                        @ptWinPos,     //·Ö²ã´°¿ÚĞÂµÄÆÁÄ»×ø±ê
-                        @sizeWindow,   //·Ö²ã´°¿ÚĞÂµÄ´óĞ¡
-                        m_hdcMemory,   //ÓÃÀ´¶¨Òå·Ö²ã´°¿ÚµÄ±íÃæDC¾ä±ú
-                        @ptSrc,        //·Ö²ã´°¿ÚÔÚÉè±¸ÉÏÏÂÎÄµÄÎ»ÖÃ
-                        0,             //ºÏ³É·Ö²ã´°¿ÚÊ±Ê¹ÓÃÖ¸¶¨ÑÕÉ«¼üÖµ
-                        @blend,        //ÔÚ·Ö²ã´°¿Ú½øĞĞ×éºÏÊ±µÄÍ¸Ã÷¶ÈÖµ
-                        ULW_ALPHA);    //Ê¹ÓÃpblendÎª»ìºÏ¹¦ÄÜ
-    //---------------------¿ªÊ¼£ºÊÍ·ÅºÍÉ¾³ı--------------------------------------
+    UpdateLayeredWindow(frmControl.InfoHWND,   //åˆ†å±‚çª—å£çš„å¥æŸ„
+                        hdcScreen,     //å±å¹•çš„DCå¥æŸ„
+                        @ptWinPos,     //åˆ†å±‚çª—å£æ–°çš„å±å¹•åæ ‡
+                        @sizeWindow,   //åˆ†å±‚çª—å£æ–°çš„å¤§å°
+                        m_hdcMemory,   //ç”¨æ¥å®šä¹‰åˆ†å±‚çª—å£çš„è¡¨é¢DCå¥æŸ„
+                        @ptSrc,        //åˆ†å±‚çª—å£åœ¨è®¾å¤‡ä¸Šä¸‹æ–‡çš„ä½ç½®
+                        0,             //åˆæˆåˆ†å±‚çª—å£æ—¶ä½¿ç”¨æŒ‡å®šé¢œè‰²é”®å€¼
+                        @blend,        //åœ¨åˆ†å±‚çª—å£è¿›è¡Œç»„åˆæ—¶çš„é€æ˜åº¦å€¼
+                        ULW_ALPHA);    //ä½¿ç”¨pblendä¸ºæ··åˆåŠŸèƒ½
+    //---------------------å¼€å§‹ï¼šé‡Šæ”¾å’Œåˆ é™¤--------------------------------------
     ReleaseDC(frmControl.InfoHWND, hdcScreen);
     ReleaseDC(frmControl.InfoHWND, hdcTemp);
     DeleteObject(hBitMap);
@@ -381,7 +381,7 @@ begin
     OHeight := Round(ResultRect.Height)
   else
     OHeight := Round(FHeightZoom * ASize);
-  {$IFDEF DEBUG_HEIGHT}Log(Format('²âÁ¿´óĞ¡ %s %u * %u',[AStr, OWidth, OHeight]), logDebug);{$ENDIF}
+  {$IFDEF DEBUG_HEIGHT}Log(Format('æµ‹é‡å¤§å° %s %u * %u',[AStr, OWidth, OHeight]), logDebug);{$ENDIF}
 end;
 
 function TInfoRenderThread.GetCachedBitmap(AText: PWideChar; ALength: Integer; AFontFamily: Pointer; AFontStyle: Integer; emSize: Single; AFillColor: TAlphaColor; AWidth: Integer; AHeight: Integer): GpCachedBitmap;
@@ -446,7 +446,7 @@ begin
     try
       if GetDIBits(hdcScreen, hBitmap, 0, bmp.bmHeight, PByte(bmpBits), bmpInfo, DIB_RGB_COLORS) = 0 then raise Exception.Create('Error copy HBITMAP to BITMAP.');
     finally
-      DeleteDC(hdcScreen);
+      ReleaseDC(0, hdcScreen);
     end;
     GdipCreateBitmapFromScan0(bmp.bmWidth, bmp.bmHeight, bmp.bmWidthBytes, PixelFormat32bppARGB, PByte(bmpBits), pGDIbmp);
     Assert(Assigned(pGDIbmp), 'GdipCreateBitmapFromScan0 failed');

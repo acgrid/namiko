@@ -1,4 +1,4 @@
-unit ImageMgrForm;
+ï»¿unit ImageMgrForm;
 
 interface
 
@@ -91,7 +91,7 @@ procedure TfrmImageManager.Button1Click(Sender: TObject);
   FileName: string;
   TestAuthor: TCommentAuthor;}
 begin
-  {FileName := InputBox('Í¼Æ¬²âÊÔ', 'Òª¼ÓÔØµÄÍ¼Æ¬ÎÄ¼şÃû(JPEG)', 'test.jpg');
+  {FileName := InputBox('å›¾ç‰‡æµ‹è¯•', 'è¦åŠ è½½çš„å›¾ç‰‡æ–‡ä»¶å(JPEG)', 'test.jpg');
   LoadImage(FileName, ImagePreview);
   with frmImage do begin
     LoadImage(FileName, ImagePresentation);
@@ -100,7 +100,7 @@ begin
   TestAuthor.Source := Console;
   TestAuthor.Address := 'TEST';
   TestAuthor.Group := 'Local';
-  FileName := InputBox('ID²âÊÔ', 'KEY', 'a');
+  FileName := InputBox('IDæµ‹è¯•', 'KEY', 'a');
   AddImageComment(1, Now(), Now() - 1, TestAuthor, FileName, 'X', 24243); }
 end;
 
@@ -115,10 +115,10 @@ var
   MyRatio: Extended;
 begin
   Src := TBitmap.Create;
-  ReportLog('¼ÓÔØÍ¼Æ¬' + ImageFile + '¿ªÊ¼');
+  ReportLog('åŠ è½½å›¾ç‰‡' + ImageFile + 'å¼€å§‹');
   try
     if LoadJPEGPictureFile(Src, ImageFile) then begin
-      ReportLog('¼ÓÔØÍ¼Æ¬' + ImageFile + 'Íê³É');
+      ReportLog('åŠ è½½å›¾ç‰‡' + ImageFile + 'å®Œæˆ');
       if (Src.Width > Container.Width) or (Src.Height > Container.Height) then begin
         Dst := TBitmap.Create;
         try
@@ -232,14 +232,14 @@ var
   Thread: THTTPImageWorker;
 begin
   BtnDownloadAll.Enabled := False;
-  BtnDownloadAll.Caption := '»ñÈ¡ÖĞ';
+  BtnDownloadAll.Caption := 'è·å–ä¸­';
   Thread := THTTPImageWorker.Create;
   Thread.List();
 end;
 
 procedure TfrmImageManager.ActionLoadListOKExecute(Sender: TObject);
 begin
-  BtnDownloadAll.Caption := 'ÏÂÔØÀúÊ·Í¼Æ¬(&D)';
+  BtnDownloadAll.Caption := 'ä¸‹è½½å†å²å›¾ç‰‡(&D)';
   BtnDownloadAll.Enabled := True;
 end;
 
@@ -274,7 +274,7 @@ var
   Thread: THTTPImageWorker;
 begin
   if ImagePool.ContainsKey(ID) then begin
-    ReportLog(Format('ID³åÍ»·¢ÏÖ: %u', [ID]));
+    ReportLog(Format('IDå†²çªå‘ç°: %u', [ID]));
     Exit;
   end;
   Comment := TImageComment.Create(ImageKey);
@@ -301,24 +301,24 @@ begin
     SubItems.Add(Cmt.Author.Address);
     SubItems.Add(Cmt.Author.Group);
     if Cmt.IsSignatured then begin
-      SubItems.Add('ÓĞ:' + Cmt.Signature);
+      SubItems.Add('æœ‰:' + Cmt.Signature);
     end else begin
-      SubItems.Add('ÎŞ');
+      SubItems.Add('æ— ');
     end;
     if Cmt.Downloaded then begin
       SubItems.Add(Format('%u*%u px', [Cmt.Width, Cmt.Height]));
-      SubItems.Add('ÒÑÏÂÔØ');
+      SubItems.Add('å·²ä¸‹è½½');
     end
     else begin
       SubItems.Add(Format('%.1f KB', [Cmt.FileSize / 1024]));
-      SubItems.Add('Î´ÏÂÔØ');
+      SubItems.Add('æœªä¸‹è½½');
     end;
-    SubItems.Add('Î´ÏÔÊ¾');
+    SubItems.Add('æœªæ˜¾ç¤º');
     if Cmt.Committed then begin
       SubItems.Add(TimeToStr(Cmt.CommittedTime));
     end
     else begin
-      SubItems.Add('Î´ÉÏ±¨');
+      SubItems.Add('æœªä¸ŠæŠ¥');
     end;
   end;
 end;
@@ -426,7 +426,7 @@ begin
     Row := FindListItem(ID);
     if Comment.Downloaded and Assigned(Row) then begin
       Row.SubItems.Strings[TI_DIM] := Format('%u*%u px', [Comment.Width, Comment.Height]);
-      Row.SubItems.Strings[TI_FLAG_DL] := 'ÒÑÏÂÔØ';
+      Row.SubItems.Strings[TI_FLAG_DL] := 'å·²ä¸‹è½½';
       Row.Selected := True;
     end;
   end;
@@ -463,7 +463,7 @@ end;
 
 procedure TfrmImageManager.ReportLog(Info: string; Level: TLogType = logInfo);
 begin
-  frmLog.LogAdd(Info, 'Í¼Æ¬', Level);
+  frmLog.LogAdd(Info, 'å›¾ç‰‡', Level);
 end;
 
 end.

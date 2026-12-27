@@ -1,4 +1,4 @@
-unit DispatchThread;
+ï»¿unit DispatchThread;
 
 interface
 
@@ -81,7 +81,7 @@ var
   AComment: TComment;
   TimeNow: TTime;
 begin
-  {$IFDEF DEBUG_DISPATCH}ReportLog(Format('[µ÷¶È] µ÷¶È %u - %u µ¯Ä»³Ø¹²ÓÐ%u',[From,Till,FMainPool.Count]));{$ENDIF}
+  {$IFDEF DEBUG_DISPATCH}ReportLog(Format('[è°ƒåº¦] è°ƒåº¦ %u - %u å¼¹å¹•æ± å…±æœ‰%u',[From,Till,FMainPool.Count]));{$ENDIF}
   TimeNow := Now();
   AComment := nil;
   with FMainPool do begin
@@ -94,11 +94,11 @@ begin
       end;
       if Assigned(AComment) and ((AComment.Status = Created) or (AComment.Status = Pending)) then begin
         // Subject to be dispatched
-        {$IFDEF DEBUG_DISPATCH}ReportLog(Format('µ÷¶È %u ´´½¨»ò´ý¶¨×´Ì¬',[i]));{$ENDIF}
+        {$IFDEF DEBUG_DISPATCH}ReportLog(Format('è°ƒåº¦ %u åˆ›å»ºæˆ–å¾…å®šçŠ¶æ€',[i]));{$ENDIF}
         if TimeNow > AComment.Time then begin
           // TOO OLD
           if TimeNow - AComment.Time > MDiscardBefore / 86400000 then begin
-            ReportLog(Format('µ÷¶È %u ³¬Ê±É¾³ý',[i]));
+            ReportLog(Format('è°ƒåº¦ %u è¶…æ—¶åˆ é™¤',[i]));
             CommentPoolMutex.Acquire;
             try
               AComment.Status := Removed;
@@ -109,20 +109,20 @@ begin
             Continue;
           end
           else begin
-            {$IFDEF DEBUG_DISPATCH}ReportLog(Format('³Ùµ÷¶È %u ',[i]));{$ENDIF}
+            {$IFDEF DEBUG_DISPATCH}ReportLog(Format('è¿Ÿè°ƒåº¦ %u ',[i]));{$ENDIF}
             DoDispatch(AComment);
             Continue;
           end;
         end
         else begin // FUTURE TIME
           if AComment.Time - TimeNow < MAcceptAfter / 86400000 then begin
-            {$IFDEF DEBUG_DISPATCH}ReportLog(Format('Ôçµ÷¶È %u ',[i]));{$ENDIF}
+            {$IFDEF DEBUG_DISPATCH}ReportLog(Format('æ—©è°ƒåº¦ %u ',[i]));{$ENDIF}
             DoDispatch(AComment);
             Continue;
           end;
         end;
         if AComment.Status = Created then begin
-          {$IFDEF DEBUG_DISPATCH}ReportLog(Format('¹ýÔçµ÷¶È %u ',[i]));{$ENDIF}
+          {$IFDEF DEBUG_DISPATCH}ReportLog(Format('è¿‡æ—©è°ƒåº¦ %u ',[i]));{$ENDIF}
           CommentPoolMutex.Acquire;
           try
             AComment.Status := Pending;
@@ -153,14 +153,14 @@ begin
   end;
   ALiveComment := TLiveComment.Create();
   ALiveComment.Body := AComment;
-  {$IFDEF DEBUG_VERBOSE1}ReportLog(Format('³õÊ¼»¯ÔËÐÐÊ±µ¯Ä» %u',[ALiveComment.Body.ID]));{$ENDIF}
+  {$IFDEF DEBUG_VERBOSE1}ReportLog(Format('åˆå§‹åŒ–è¿è¡Œæ—¶å¼¹å¹• %u',[ALiveComment.Body.ID]));{$ENDIF}
   LiveCommentPoolMutex.Acquire;
   try
-    {$IFDEF DEBUG_VERBOSE2}ReportLog(Format('ÒÑÇëÇóÔËÐÐÊ±µ¯Ä»³Ø',[]));{$ENDIF}
+    {$IFDEF DEBUG_VERBOSE2}ReportLog(Format('å·²è¯·æ±‚è¿è¡Œæ—¶å¼¹å¹•æ± ',[]));{$ENDIF}
     FLivePool.Add(ALiveComment);
   finally
     LiveCommentPoolMutex.Release;
-    {$IFDEF DEBUG_VERBOSE2}ReportLog(Format('ÒÑÊÍ·ÅÔËÐÐÊ±µ¯Ä»³Ø',[]));{$ENDIF}
+    {$IFDEF DEBUG_VERBOSE2}ReportLog(Format('å·²é‡Šæ”¾è¿è¡Œæ—¶å¼¹å¹•æ± ',[]));{$ENDIF}
   end;
 end;
 
@@ -174,12 +174,12 @@ begin
   NewFrontier := 0;
   while True do begin
     if Terminated then begin
-      {$IFDEF DEBUG}ReportLog('ÍË³ö #1');{$ENDIF}
+      {$IFDEF DEBUG}ReportLog('é€€å‡º #1');{$ENDIF}
       Exit;
     end;
     WaitResult := DispatchS.WaitFor(500);
     if Terminated then begin
-      {$IFDEF DEBUG}ReportLog('ÍË³ö #2');{$ENDIF}
+      {$IFDEF DEBUG}ReportLog('é€€å‡º #2');{$ENDIF}
       Exit;
     end;
     CommentPoolMutex.Acquire;
@@ -203,7 +203,7 @@ end;
 
 procedure TDispatchThread.ReportLog(Info: string; Level: TLogType = logInfo);
 begin
-  frmLog.LogAdd(Info, 'µ÷¶È', Level);
+  frmLog.LogAdd(Info, 'è°ƒåº¦', Level);
 end;
 
 procedure TDispatchThread.NotifyStatusChanged(CommentID: Integer);

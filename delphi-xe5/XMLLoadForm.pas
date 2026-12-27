@@ -1,4 +1,4 @@
-unit XMLLoadForm;
+ï»¿unit XMLLoadForm;
 
 interface
 
@@ -59,10 +59,10 @@ begin
         CNode := RootNode.ChildNodes.FindNode('comment');
         if CNode <> nil then LblSample.Caption := CNode.ChildNodes.FindNode('time').Text;
       end;
-      if LblSample.Caption = '233' then Application.MessageBox('¸ñÊ½²»ÕıÈ·','XML¶ÁÈ¡Ê§°Ü',MB_ICONERROR);
+      if LblSample.Caption = '233' then Application.MessageBox('æ ¼å¼ä¸æ­£ç¡®','XMLè¯»å–å¤±è´¥',MB_ICONERROR);
       if StrToDateTime(LblSample.Caption) > 30/86400 then GrpOptions.ItemIndex := 0 else GrpOptions.ItemIndex := 2;
     except
-      frmControl.LogEvent('[Òì³£] XMLÊı¾İ´¦Àí³ö´í¡£');
+      frmControl.LogEvent('[å¼‚å¸¸] XMLæ•°æ®å¤„ç†å‡ºé”™ã€‚');
     end;
   end
   else
@@ -114,10 +114,10 @@ begin
         frmControl.SubmitComment(RTime,CNode.ChildNodes.FindNode('content').Text,L_XMLFile,CNode.ChildNodes.FindNode('format').Text,Effect);
       end;
     end;
-    frmControl.LogEvent('Íâ²¿XMLµ¯Ä»Êı¾İÒÑµ¼Èë¡£');
+    frmControl.LogEvent('å¤–éƒ¨XMLå¼¹å¹•æ•°æ®å·²å¯¼å…¥ã€‚');
     frmLoadXML.Hide;
   except
-    frmControl.LogEvent('[Òì³£] XMLÊı¾İ´¦Àí³ö´í¡£');
+    frmControl.LogEvent('[å¼‚å¸¸] XMLæ•°æ®å¤„ç†å‡ºé”™ã€‚');
   end;
 end;
 

@@ -1,4 +1,4 @@
-unit LogForm;
+ï»¿unit LogForm;
 
 interface
 
@@ -20,7 +20,7 @@ type
       property Source: string read FSource;
       property Level: string read ShowLevel;
       property Info: string read FInfo;
-      constructor Create(Info: string; Src: string = 'Î´Öª'; Level: TLogType = logInfo);
+      constructor Create(Info: string; Src: string = 'æœªçŸ¥'; Level: TLogType = logInfo);
   end;
 
 type
@@ -50,7 +50,7 @@ type
   public
     { Public declarations }
     procedure LogUpdate(Reload: Boolean = False);
-    procedure LogAdd(Info: string; Src: string = 'Î´Öª'; Level: TLogType = logInfo);
+    procedure LogAdd(Info: string; Src: string = 'æœªçŸ¥'; Level: TLogType = logInfo);
   end;
 var
   frmLog: TfrmLog;
@@ -127,7 +127,7 @@ begin
   LatestLogIndex := 0;
   Logs := TLogCollection.Create(True);
   LogMutex.Release;
-  LogAdd('´´½¨ÈÕÖ¾³ØÍê³É','ÈÕÖ¾',logInfo);
+  LogAdd('åˆ›å»ºæ—¥å¿—æ± å®Œæˆ','æ—¥å¿—',logInfo);
   // Start log updating
   TimerLogUpdate.Enabled := True;
 end;
@@ -150,7 +150,7 @@ begin
   BtnSaveLog.Left := Self.Width - 215;
 end;
 
-procedure TfrmLog.LogAdd(Info: string; Src: string = 'Î´Öª'; Level: TLogType = logInfo);
+procedure TfrmLog.LogAdd(Info: string; Src: string = 'æœªçŸ¥'; Level: TLogType = logInfo);
 begin
   LogMutex.Acquire;
   try
@@ -198,15 +198,15 @@ end;
 function TLog.ShowLevel(): string;
 begin
   case Self.FLevel of
-    logDebug: Result := 'µ÷ÊÔ';
-    logInfo: Result := 'ĞÅÏ¢';
-    logWarning: Result := '¾¯¸æ';
-    logError: Result := '´íÎó';
-    logException: Result := 'Òì³£';
+    logDebug: Result := 'è°ƒè¯•';
+    logInfo: Result := 'ä¿¡æ¯';
+    logWarning: Result := 'è­¦å‘Š';
+    logError: Result := 'é”™è¯¯';
+    logException: Result := 'å¼‚å¸¸';
   end;
 end;
 
-constructor TLog.Create(Info: string; Src: string = 'Î´Öª'; Level: TLogType = logInfo);
+constructor TLog.Create(Info: string; Src: string = 'æœªçŸ¥'; Level: TLogType = logInfo);
 begin
   Self.FTime := Now();
   Self.FSource := Src;

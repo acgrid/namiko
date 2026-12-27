@@ -1,4 +1,4 @@
-unit HTTPImageWorker;
+ï»¿unit HTTPImageWorker;
 
 interface
 
@@ -130,7 +130,7 @@ procedure THTTPImageWorker.RequestForString(AURL: string; var Response: string);
 begin
   Response := Worker.Get(AURL);
   if (Worker.ResponseCode <> 200) or (Length(Response) = 0) then
-    raise Exception.Create(Format('HTTP·µ»ØÖµ%u ·µ»Ø³¤¶È %u',[Worker.ResponseCode, Length(Response)]));
+    raise Exception.Create(Format('HTTPè¿”å›žå€¼%u è¿”å›žé•¿åº¦ %u',[Worker.ResponseCode, Length(Response)]));
 end;
 
 procedure THTTPImageWorker.List();
@@ -202,7 +202,7 @@ begin
   FID := ID;
   FImageKey := Key;
   FSavePath := SavePath;
-  ReportLog(Format('¿ªÊ¼ÏÂÔØÍ¼Æ¬ %s', [Key]));
+  ReportLog(Format('å¼€å§‹ä¸‹è½½å›¾ç‰‡ %s', [Key]));
   Start;
 end;
 
@@ -216,7 +216,7 @@ begin
     Worker.OnWork := DownloadProgress;
     Worker.Get(Format('%s?action=image-download&key=%s&image=%s',[FBaseURL, FKey, FImageKey]), OutStream);
     if Worker.ResponseCode <> 200 then begin
-      raise Exception.Create(Format('ÏÂÔØÊ§°Ü£¬·µ»ØÖµ%u ³¤¶È%u',[Worker.ResponseCode, Worker.Response.ContentLength]));
+      raise Exception.Create(Format('ä¸‹è½½å¤±è´¥ï¼Œè¿”å›žå€¼%u é•¿åº¦%u',[Worker.ResponseCode, Worker.Response.ContentLength]));
     end;
   finally
     OutStream.Free;
@@ -276,14 +276,14 @@ begin
     end;
   except
     on EIdConnectTimeout do begin
-      ReportLog('Á¬½Ó³¬Ê±');
+      ReportLog('è¿žæŽ¥è¶…æ—¶');
     end;
     on EIdReadTimeout do begin
-      ReportLog('½ÓÊÕ³¬Ê±');
+      ReportLog('æŽ¥æ”¶è¶…æ—¶');
       Exit;
     end;
     on E: Exception do begin
-      ReportLog(Format('HTTP´íÎó£º[%s] %s',[E.ClassName,E.Message]));
+      ReportLog(Format('HTTPé”™è¯¯ï¼š[%s] %s',[E.ClassName,E.Message]));
       Exit;
     end;
   end;

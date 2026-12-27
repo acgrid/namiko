@@ -1,4 +1,4 @@
-unit CfgForm;
+ï»¿unit CfgForm;
 
 interface
 
@@ -222,9 +222,9 @@ end;
 procedure TIntegerConfiguration.SetValue(const AValue: Integer);
 begin
   if AValue < FMinValue then
-    frmConfig.ReportLog(Format('³¢ÊÔÎªÅäÖÃÏî %s ÉèÖÃÊıÖµ %d Ê§°Ü£¬ÔÊĞí×îĞ¡ÖµÎª %d',[FullKey, AValue, FMinValue]),logWarning)
+    frmConfig.ReportLog(Format('å°è¯•ä¸ºé…ç½®é¡¹ %s è®¾ç½®æ•°å€¼ %d å¤±è´¥ï¼Œå…è®¸æœ€å°å€¼ä¸º %d',[FullKey, AValue, FMinValue]),logWarning)
   else if AValue > FMaxValue then
-    frmConfig.ReportLog(Format('³¢ÊÔÎªÅäÖÃÏî %s ÉèÖÃÊıÖµ %d Ê§°Ü£¬ÔÊĞí×î´óÖµÎª %d',[FullKey, AValue, FMaxValue]),logWarning)
+    frmConfig.ReportLog(Format('å°è¯•ä¸ºé…ç½®é¡¹ %s è®¾ç½®æ•°å€¼ %d å¤±è´¥ï¼Œå…è®¸æœ€å¤§å€¼ä¸º %d',[FullKey, AValue, FMaxValue]),logWarning)
   else
     FValue := AValue;
 end;
@@ -283,68 +283,68 @@ begin
   CfgFile := APP_DIR + 'Settings.ini';
   ConfigDict := TConfigurationDict.Create();
   MyConfig := TConfigurationPool.Create();
-  MyConfig.Add(TStringConfiguration.Create('NetComment','FontName','ÍøÂçµ¯Ä»Ä¬ÈÏ×ÖÌå','SimHei'));
-  MyConfig.Add(TIntegerConfiguration.Create('NetComment','FontSize','ÍøÂçµ¯Ä»Ä¬ÈÏ×ÖºÅ',22,8,100,2));
-  MyConfig.Add(TStringConfiguration.Create('NetComment','FontColor','ÍøÂçµ¯Ä»Ä¬ÈÏÑÕÉ«','clGreen'));
-  MyConfig.Add(TIntegerConfiguration.Create('NetComment','FontStyle','ÍøÂçµ¯Ä»Ä¬ÈÏ×ÖĞÎ£¬Ä¿Ç°Ö§³Ö0=³£¹æ£¬1=¼Ó´Ö',0,0,1,1));
-  MyConfig.Add(TIntegerConfiguration.Create('NetComment','Duration','ÍøÂçµ¯Ä»Ä¬ÈÏÊ±³¤(ms)',3000,1000,10000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('NetComment','Opacity','ÍøÂçµ¯Ä»Ä¬ÈÏ²»Í¸Ã÷¶È',255,0,255,1));
-  MyConfig.Add(TStringConfiguration.Create('OfficialComment','FontName','¹Ù·½µ¯Ä»×ÖÌå','SimHei'));
-  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','FontSize','¹Ù·½µ¯Ä»×ÖºÅ',48,8,100,2));
-  MyConfig.Add(TStringConfiguration.Create('OfficialComment','FontColor','¹Ù·½µ¯Ä»ÑÕÉ«','clBlue'));
-  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','FontStyle','¹Ù·½µ¯Ä»×ÖĞÎ£¬Ä¿Ç°Ö§³Ö0=³£¹æ£¬1=¼Ó´Ö',0,0,1,1));
-  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','Duration','¹Ù·½µ¯Ä»Ê±³¤(ms)',5000,1000,10000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','Opacity','¹Ù·½µ¯Ä»Ä¬ÈÏ²»Í¸Ã÷¶È',255,0,255,1));
-  MyConfig.Add(TIntegerConfiguration.Create('Connection','Mode','Í¨Ñ¶Ä£Ê½¡£0 = UDP Passive 1 = HTTP Poll',1,0,1,1));
-  MyConfig.Add(TIntegerConfiguration.Create('Connection','Port','UDPÄ£Ê½¼àÌı¶Ë¿Ú',20000,1,65535,1));
-  MyConfig.Add(TStringConfiguration.Create('Connection','Key','ÒÑ¼ÓÃÜÍ¨Ñ¶ÃÜÔ¿£¬ÇëÎğÔÚ´ËĞŞ¸Ä','61E075CEC8CCC9C8CC3455BE98A4BCC4'));
-  MyConfig.Add(TStringConfiguration.Create('Connection','Host','HTTPÄ£Ê½ÇëÇóÒ³Ãæ£¬ÒªÇóÊ¹ÓÃ°æ±¾6¸ñÊ½(JSON)','http://localhost/fetchcomment.php'));
-  MyConfig.Add(TStringConfiguration.Create('Connection','TCP','TCP²ÎÊı£¬Ö÷»ú:¶Ë¿Ú/»î¶¯ID','wx.cqaoba.com:40000/ACCF'));
-  MyConfig.Add(TBooleanConfiguration.Create('Connection','AutoStart','Æô¶¯ºó×Ô¶¯¿ªÊ¼Í¨ĞÅ',False));
-  MyConfig.Add(TIntegerConfiguration.Create('HTTP','Interval','HTTPÂÖÑ¯¼ä¸ô(ms)',1000,1000,10000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('HTTP','ConnTimeout','HTTPÁ¬½Ó³¬Ê±(ms)',3000,500,10000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('HTTP','RecvTimeout','HTTP½ÓÊÕ³¬Ê±(ms)',3000,500,10000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('HTTP','RetryDelay','HTTP³¬Ê±ÖØÊÔ¼ä¸ô(ms)',5000,500,60000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('Pool','DispatchCycle','µ÷¶È×î´óÖÜÆÚ(ms)',5,0,1000,5));
-  MyConfig.Add(TIntegerConfiguration.Create('Pool','DispatchSince','ÔÊĞíµ÷¶ÈÒÑ¹ıÆÚµ¯Ä»ÃëÊı(s)',5,0,600,1));
-  MyConfig.Add(TIntegerConfiguration.Create('Pool','NetDelay','ÍøÂçµ¯Ä»ÑÓ³ÙÏÔÊ¾Ê±¼ä(ms)',4000,0,10000,1000));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','BufferLength','äÖÈ¾»º³åÇø´óĞ¡(ms)',2000,200,6000,100));
-  MyConfig.Add(TBooleanConfiguration.Create('Display','AutoMonitor','×Ô¶¯¶¨Î»´Î¼àÊÓÆ÷', True));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowLeft','µ¯Ä»´°¿Ú¶¥µãX×ø±ê',0,-99999,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowTop','µ¯Ä»´°¿Ú¶¥µãY×ø±ê',0,-99999,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowWidth','µ¯Ä»´°¿Ú¿í¶È',1024,50,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowHeight','µ¯Ä»´°¿Ú¸ß¶È',768,50,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','ReferenceFPS','²Î¿¼Ö¡ÂÊ(fps)',24,5,60,1));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','MinInterval','×îĞ¡Ë¢ĞÂ¼ä¸ô(ms)',5,1,1000,5));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','MaxInterval','×î´óË¢ĞÂ¼ä¸ô(ms)',100,1,1000,5));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','MaxMovement','×î´óÒÆ¶¯³¤¶È(px)',100,1,1000,5));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','HeightZoom','µ¯Ä»¸ß¶È/×ÖºÅ±ÈÀı(%)£¬0Îª×Ô¶¯²âÁ¿',0,0,150,10));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','OverlayLimit','µ¯Ä»×î´ó²ãÊı£¬1Ôò½ûÖ¹³öÏÖ³åÍ»',1,1,5,1));
-  MyConfig.Add(TIntegerConfiguration.Create('Display','BorderWidth','µ¯Ä»Ãè±ß´óĞ¡',2,0,5,1));
-  MyConfig.Add(TStringConfiguration.Create('Display','BorderColor','µ¯Ä»Ãè±ßÑÕÉ«','#FF000000'));
-  MyConfig.Add(TStringConfiguration.Create('Title','Text','¹Ù·½±êÌâÄÚÈİ',''));
-  MyConfig.Add(TIntegerConfiguration.Create('Title','Left','¹Ù·½±êÌâ¶¥µãX×ø±ê',0,0,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('Title','Top','¹Ù·½±êÌâ¶¥µãY×ø±ê',0,0,99999,10));
-  MyConfig.Add(TStringConfiguration.Create('Title','FontName','¹Ù·½±êÌâ×ÖÌå','SimHei'));
-  MyConfig.Add(TIntegerConfiguration.Create('Title','FontSize','¹Ù·½±êÌâ×ÖºÅ',22,8,100,2));
-  MyConfig.Add(TStringConfiguration.Create('Title','FontColor','¹Ù·½±êÌâÑÕÉ«','clRed'));
-  MyConfig.Add(TIntegerConfiguration.Create('LOGO','Align','±³¾°Í¼¶¨Î» 0=×Ô¶¨Òå 1=×óÏÂ 2=ÓÒÏÂ',2,0,2,1));
-  MyConfig.Add(TIntegerConfiguration.Create('LOGO','Left','±³¾°Í¼XÆ«ÒÆ',0,0,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('LOGO','Top','±³¾°Í¼YÆ«ÒÆ',0,0,99999,10));
-  MyConfig.Add(TStringConfiguration.Create('ImageView','BackgroundColor','Í¼Æ¬ÏÔÊ¾±³¾°ÑÕÉ«','clBlack'));
-  MyConfig.Add(TStringConfiguration.Create('ImageView','ForegroundColor','Í¼Æ¬ÏÔÊ¾Ç°¾°ÑÕÉ«','clWhite'));
-  MyConfig.Add(TIntegerConfiguration.Create('ImageView','DelayTime','Í¼Æ¬ÏÔÊ¾Ê±¼ä(ms)',5000,100,30000,100));
-  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Left','Í¼Æ¬ÏÔÊ¾¶¥µãX×ø±ê',0,-99999,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Top','Í¼Æ¬ÏÔÊ¾¶¥µãY×ø±ê',0,-99999,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Width','Í¼Æ¬ÏÔÊ¾¿í¶È',640,1,99999,10));
-  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Height','Í¼Æ¬ÏÔÊ¾¸ß¶È',480,1,99999,10));
-  MyConfig.Add(TStringConfiguration.Create('ImageView','SignatureFontName','Í¼Æ¬Ç©Ãû×ÖÌå','SimHei'));
-  MyConfig.Add(TIntegerConfiguration.Create('ImageView','SignatureFontSize','Í¼Æ¬Ç©Ãû×ÖºÅ',16,8,100,2));
-  MyConfig.Add(TBooleanConfiguration.Create('ImageView','AutoDownload','×Ô¶¯ÏÂÔØÍ¼Æ¬£¨ÔüÍøÎğÓÃ£©',{$IFDEF DEBUG}False{$ELSE}True{$ENDIF}));
-  MyConfig.Add(TBooleanConfiguration.Create('Debug','GeneralLogFile','×Ô¶¯Êä³öÈÕÖ¾µ½ÎÄ¼ş',{$IFDEF DEBUG}True{$ELSE}False{$ENDIF}));
-  MyConfig.Add(TBooleanConfiguration.Create('Debug','HTTPLogFile','×ª´¢HTTPÇëÇóµ½ÎÄ¼ş',{$IFDEF DEBUG}True{$ELSE}False{$ENDIF}));
+  MyConfig.Add(TStringConfiguration.Create('NetComment','FontName','ç½‘ç»œå¼¹å¹•é»˜è®¤å­—ä½“','SimHei'));
+  MyConfig.Add(TIntegerConfiguration.Create('NetComment','FontSize','ç½‘ç»œå¼¹å¹•é»˜è®¤å­—å·',22,8,100,2));
+  MyConfig.Add(TStringConfiguration.Create('NetComment','FontColor','ç½‘ç»œå¼¹å¹•é»˜è®¤é¢œè‰²','clGreen'));
+  MyConfig.Add(TIntegerConfiguration.Create('NetComment','FontStyle','ç½‘ç»œå¼¹å¹•é»˜è®¤å­—å½¢ï¼Œç›®å‰æ”¯æŒ0=å¸¸è§„ï¼Œ1=åŠ ç²—',0,0,1,1));
+  MyConfig.Add(TIntegerConfiguration.Create('NetComment','Duration','ç½‘ç»œå¼¹å¹•é»˜è®¤æ—¶é•¿(ms)',3000,1000,10000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('NetComment','Opacity','ç½‘ç»œå¼¹å¹•é»˜è®¤ä¸é€æ˜åº¦',255,0,255,1));
+  MyConfig.Add(TStringConfiguration.Create('OfficialComment','FontName','å®˜æ–¹å¼¹å¹•å­—ä½“','SimHei'));
+  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','FontSize','å®˜æ–¹å¼¹å¹•å­—å·',48,8,100,2));
+  MyConfig.Add(TStringConfiguration.Create('OfficialComment','FontColor','å®˜æ–¹å¼¹å¹•é¢œè‰²','clBlue'));
+  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','FontStyle','å®˜æ–¹å¼¹å¹•å­—å½¢ï¼Œç›®å‰æ”¯æŒ0=å¸¸è§„ï¼Œ1=åŠ ç²—',0,0,1,1));
+  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','Duration','å®˜æ–¹å¼¹å¹•æ—¶é•¿(ms)',5000,1000,10000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','Opacity','å®˜æ–¹å¼¹å¹•é»˜è®¤ä¸é€æ˜åº¦',255,0,255,1));
+  MyConfig.Add(TIntegerConfiguration.Create('Connection','Mode','é€šè®¯æ¨¡å¼ã€‚0 = UDP Passive 1 = HTTP Poll',1,0,1,1));
+  MyConfig.Add(TIntegerConfiguration.Create('Connection','Port','UDPæ¨¡å¼ç›‘å¬ç«¯å£',20000,1,65535,1));
+  MyConfig.Add(TStringConfiguration.Create('Connection','Key','å·²åŠ å¯†é€šè®¯å¯†é’¥ï¼Œè¯·å‹¿åœ¨æ­¤ä¿®æ”¹','61E075CEC8CCC9C8CC3455BE98A4BCC4'));
+  MyConfig.Add(TStringConfiguration.Create('Connection','Host','HTTPæ¨¡å¼è¯·æ±‚é¡µé¢ï¼Œè¦æ±‚ä½¿ç”¨ç‰ˆæœ¬6æ ¼å¼(JSON)','http://localhost/fetchcomment.php'));
+  MyConfig.Add(TStringConfiguration.Create('Connection','TCP','TCPå‚æ•°ï¼Œä¸»æœº:ç«¯å£/æ´»åŠ¨ID','wx.cqaoba.com:40000/ACCF'));
+  MyConfig.Add(TBooleanConfiguration.Create('Connection','AutoStart','å¯åŠ¨åè‡ªåŠ¨å¼€å§‹é€šä¿¡',False));
+  MyConfig.Add(TIntegerConfiguration.Create('HTTP','Interval','HTTPè½®è¯¢é—´éš”(ms)',1000,1000,10000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('HTTP','ConnTimeout','HTTPè¿æ¥è¶…æ—¶(ms)',3000,500,10000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('HTTP','RecvTimeout','HTTPæ¥æ”¶è¶…æ—¶(ms)',3000,500,10000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('HTTP','RetryDelay','HTTPè¶…æ—¶é‡è¯•é—´éš”(ms)',5000,500,60000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('Pool','DispatchCycle','è°ƒåº¦æœ€å¤§å‘¨æœŸ(ms)',5,0,1000,5));
+  MyConfig.Add(TIntegerConfiguration.Create('Pool','DispatchSince','å…è®¸è°ƒåº¦å·²è¿‡æœŸå¼¹å¹•ç§’æ•°(s)',5,0,600,1));
+  MyConfig.Add(TIntegerConfiguration.Create('Pool','NetDelay','ç½‘ç»œå¼¹å¹•å»¶è¿Ÿæ˜¾ç¤ºæ—¶é—´(ms)',4000,0,10000,1000));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','BufferLength','æ¸²æŸ“ç¼“å†²åŒºå¤§å°(ms)',2000,200,6000,100));
+  MyConfig.Add(TBooleanConfiguration.Create('Display','AutoMonitor','è‡ªåŠ¨å®šä½æ¬¡ç›‘è§†å™¨', True));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowLeft','å¼¹å¹•çª—å£é¡¶ç‚¹Xåæ ‡',0,-99999,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowTop','å¼¹å¹•çª—å£é¡¶ç‚¹Yåæ ‡',0,-99999,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowWidth','å¼¹å¹•çª—å£å®½åº¦',1024,50,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','WorkWindowHeight','å¼¹å¹•çª—å£é«˜åº¦',768,50,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','ReferenceFPS','å‚è€ƒå¸§ç‡(fps)',24,5,60,1));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','MinInterval','æœ€å°åˆ·æ–°é—´éš”(ms)',5,1,1000,5));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','MaxInterval','æœ€å¤§åˆ·æ–°é—´éš”(ms)',100,1,1000,5));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','MaxMovement','æœ€å¤§ç§»åŠ¨é•¿åº¦(px)',100,1,1000,5));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','HeightZoom','å¼¹å¹•é«˜åº¦/å­—å·æ¯”ä¾‹(%)ï¼Œ0ä¸ºè‡ªåŠ¨æµ‹é‡',0,0,150,10));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','OverlayLimit','å¼¹å¹•æœ€å¤§å±‚æ•°ï¼Œ1åˆ™ç¦æ­¢å‡ºç°å†²çª',1,1,5,1));
+  MyConfig.Add(TIntegerConfiguration.Create('Display','BorderWidth','å¼¹å¹•æè¾¹å¤§å°',2,0,5,1));
+  MyConfig.Add(TStringConfiguration.Create('Display','BorderColor','å¼¹å¹•æè¾¹é¢œè‰²','#FF000000'));
+  MyConfig.Add(TStringConfiguration.Create('Title','Text','å®˜æ–¹æ ‡é¢˜å†…å®¹',''));
+  MyConfig.Add(TIntegerConfiguration.Create('Title','Left','å®˜æ–¹æ ‡é¢˜é¡¶ç‚¹Xåæ ‡',0,0,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('Title','Top','å®˜æ–¹æ ‡é¢˜é¡¶ç‚¹Yåæ ‡',0,0,99999,10));
+  MyConfig.Add(TStringConfiguration.Create('Title','FontName','å®˜æ–¹æ ‡é¢˜å­—ä½“','SimHei'));
+  MyConfig.Add(TIntegerConfiguration.Create('Title','FontSize','å®˜æ–¹æ ‡é¢˜å­—å·',22,8,100,2));
+  MyConfig.Add(TStringConfiguration.Create('Title','FontColor','å®˜æ–¹æ ‡é¢˜é¢œè‰²','clRed'));
+  MyConfig.Add(TIntegerConfiguration.Create('LOGO','Align','èƒŒæ™¯å›¾å®šä½ 0=è‡ªå®šä¹‰ 1=å·¦ä¸‹ 2=å³ä¸‹',2,0,2,1));
+  MyConfig.Add(TIntegerConfiguration.Create('LOGO','Left','èƒŒæ™¯å›¾Xåç§»',0,0,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('LOGO','Top','èƒŒæ™¯å›¾Yåç§»',0,0,99999,10));
+  MyConfig.Add(TStringConfiguration.Create('ImageView','BackgroundColor','å›¾ç‰‡æ˜¾ç¤ºèƒŒæ™¯é¢œè‰²','clBlack'));
+  MyConfig.Add(TStringConfiguration.Create('ImageView','ForegroundColor','å›¾ç‰‡æ˜¾ç¤ºå‰æ™¯é¢œè‰²','clWhite'));
+  MyConfig.Add(TIntegerConfiguration.Create('ImageView','DelayTime','å›¾ç‰‡æ˜¾ç¤ºæ—¶é—´(ms)',5000,100,30000,100));
+  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Left','å›¾ç‰‡æ˜¾ç¤ºé¡¶ç‚¹Xåæ ‡',0,-99999,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Top','å›¾ç‰‡æ˜¾ç¤ºé¡¶ç‚¹Yåæ ‡',0,-99999,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Width','å›¾ç‰‡æ˜¾ç¤ºå®½åº¦',640,1,99999,10));
+  MyConfig.Add(TIntegerConfiguration.Create('ImageView','Height','å›¾ç‰‡æ˜¾ç¤ºé«˜åº¦',480,1,99999,10));
+  MyConfig.Add(TStringConfiguration.Create('ImageView','SignatureFontName','å›¾ç‰‡ç­¾åå­—ä½“','SimHei'));
+  MyConfig.Add(TIntegerConfiguration.Create('ImageView','SignatureFontSize','å›¾ç‰‡ç­¾åå­—å·',16,8,100,2));
+  MyConfig.Add(TBooleanConfiguration.Create('ImageView','AutoDownload','è‡ªåŠ¨ä¸‹è½½å›¾ç‰‡ï¼ˆæ¸£ç½‘å‹¿ç”¨ï¼‰',{$IFDEF DEBUG}False{$ELSE}True{$ENDIF}));
+  MyConfig.Add(TBooleanConfiguration.Create('Debug','GeneralLogFile','è‡ªåŠ¨è¾“å‡ºæ—¥å¿—åˆ°æ–‡ä»¶',{$IFDEF DEBUG}True{$ELSE}False{$ENDIF}));
+  MyConfig.Add(TBooleanConfiguration.Create('Debug','HTTPLogFile','è½¬å‚¨HTTPè¯·æ±‚åˆ°æ–‡ä»¶',{$IFDEF DEBUG}True{$ELSE}False{$ENDIF}));
   Initialize;
-  ReportLog('¶ÁÈ¡ÅäÖÃÍê³É');
+  ReportLog('è¯»å–é…ç½®å®Œæˆ');
 end;
 
 procedure TfrmConfig.FormDestroy(Sender: TObject);
@@ -359,7 +359,7 @@ begin
   if ConfigDict.ContainsKey(Key) then
     Result := TStringConfiguration(ConfigDict.Items[Key]).Value
   else
-    raise Exception.Create('»ñÈ¡²»´æÔÚµÄÅäÖÃÏî '+ Key);
+    raise Exception.Create('è·å–ä¸å­˜åœ¨çš„é…ç½®é¡¹ '+ Key);
 end;
 
 function TfrmConfig.GetCfgBoolean(const Key: string): Boolean;
@@ -367,7 +367,7 @@ begin
   if ConfigDict.ContainsKey(Key) then
     Result := TBooleanConfiguration(ConfigDict.Items[Key]).Value
   else
-    raise Exception.Create('»ñÈ¡²»´æÔÚµÄÅäÖÃÏî '+ Key);
+    raise Exception.Create('è·å–ä¸å­˜åœ¨çš„é…ç½®é¡¹ '+ Key);
 end;
 
 function TfrmConfig.GetCfgInteger(const Key: string): Integer;
@@ -375,7 +375,7 @@ begin
   if ConfigDict.ContainsKey(Key) then
     Result := TIntegerConfiguration(ConfigDict.Items[Key]).Value
   else
-    raise Exception.Create('»ñÈ¡²»´æÔÚµÄÅäÖÃÏî '+ Key);
+    raise Exception.Create('è·å–ä¸å­˜åœ¨çš„é…ç½®é¡¹ '+ Key);
 end;
 
 procedure TfrmConfig.SetCfgString(const Key: string; Value: string);
@@ -428,7 +428,7 @@ end;
 
 procedure TfrmConfig.ReportLog(Info: string; Level: TLogType = logInfo);
 begin
-  frmLog.LogAdd(Info, 'ÅäÖÃ', Level);
+  frmLog.LogAdd(Info, 'é…ç½®', Level);
 end;
 
 procedure TfrmConfig.ValueListEditorClick(Sender: TObject);
@@ -463,7 +463,7 @@ begin
       UpDownInteger.Max := TIntegerConfiguration(Cfg).MaxValue;
       UpDownInteger.Increment := TIntegerConfiguration(Cfg).StepValue;
       LabelDescription.Caption := LabelDescription.Caption + #13 +
-        Format('×îĞ¡Öµ=%d ×î´óÖµ=%d ³£ÓÃÔöÁ¿=%d', [UpDownInteger.Min, UpDownInteger.Max, UpDownInteger.Increment]);
+        Format('æœ€å°å€¼=%d æœ€å¤§å€¼=%d å¸¸ç”¨å¢é‡=%d', [UpDownInteger.Min, UpDownInteger.Max, UpDownInteger.Increment]);
     end;
   end
   else ShownIndex := -1;

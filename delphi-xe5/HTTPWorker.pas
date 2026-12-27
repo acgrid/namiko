@@ -122,7 +122,6 @@ begin
   FreeAndNil(Logger);
   FreeAndNil(Hexie);
   FreeAndNil(FHexie);
-  FreeAndNil(FStopwatch);
   inherited Destroy();
 end;
 

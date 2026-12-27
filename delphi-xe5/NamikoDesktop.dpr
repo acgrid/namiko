@@ -1,4 +1,4 @@
-program NamikoDesktop;
+ï»¿program NamikoDesktop;
 
 uses
   Forms,
@@ -45,7 +45,7 @@ begin
       Application.Run;
     end
     else begin
-      Application.MessageBox('ÁíÒ»¸ö³ÌĞòÒÑ¾­ÔÚÔËĞĞ¡£', '¶ÀÕ¼', MB_OK);
+      Application.MessageBox('å¦ä¸€ä¸ªç¨‹åºå·²ç»åœ¨è¿è¡Œã€‚', 'ç‹¬å ', MB_OK);
     end;
   finally
     ReleaseMutex(Mutex);

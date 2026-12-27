@@ -1,4 +1,4 @@
-unit MsgViewForm;
+锘縰nit MsgViewForm;
 
 interface
 
@@ -79,7 +79,7 @@ end;
 
 procedure TfrmMessages.ReportLog(Info: string; Level: TLogType = logInfo);
 begin
-  frmLog.LogAdd(Info, '会场', Level);
+  frmLog.LogAdd(Info, '浼氬満', Level);
 end;
 
 procedure TfrmMessages.InsertListView(Msg: TSrvMessage);
@@ -184,7 +184,7 @@ var
   Msg: TSrvMessage;
 begin
   if MsgPool.ContainsKey(ID) then begin
-    ReportLog(Format('ID冲突发现: %u', [ID]));
+    ReportLog(Format('ID鍐茬獊鍙戠幇: %u', [ID]));
     Exit;
   end;
   Msg := TSrvMessage.Create;
