@@ -314,10 +314,22 @@ var
   Item: TComment;
   Status: TCommentStatus;
   Index: Integer;
+  Row: TListItem;
+  IDText: string;
 begin
   Index := CommentID - ListViewOffset - 1;
-  if (Index < 0) or (Index >= ListComments.Items.Count) or
-     (ListComments.Items[Index].SubItems[T_ID] <> IntToStr(CommentID)) then Exit;
+  if Index < 0 then Exit;
+  IDText := IntToStr(CommentID);
+  if (Index >= ListComments.Items.Count) or (ListComments.Items[Index].SubItems[T_ID] <> IDText) then begin
+    // A comment added with ToListView=False may have left a gap in the visible IDs.
+    Index := -1;
+    for Row in ListComments.Items do
+      if Row.SubItems[T_ID] = IDText then begin
+        Index := Row.Index;
+        Break;
+      end;
+    if Index < 0 then Exit;
+  end;
   CommentPoolMutex.Acquire;
   try
     Item := FindCommentLocked(CommentID);
@@ -334,16 +346,13 @@ begin
   if ToListView then AppendListView(AComment);
   // Do not change these two lines
   AComment.Content := StringReplace(AComment.Content,'\n', #13, [rfReplaceAll]);
-  {$IFDEF DEBUG_VERBOSE1}LogEvent('Before CommentPoolMutex.Acquire()', logDebug);{$ENDIF}
-  CommentPoolMutex.Acquire; // CS: Read the comment pool
-  {$IFDEF DEBUG_VERBOSE1}LogEvent('After CommentPoolMutex.Acquire()', logDebug);{$ENDIF}
+  CommentPoolMutex.Acquire;
   try
-    // Main Proc to complete this operation
     CommentPool.Add(AComment);
-    DispatchEvent.SetEvent;
   finally
     CommentPoolMutex.Release;
   end;
+  DispatchEvent.SetEvent;
 end;
 
 procedure TfrmControl.AppendNetComment(LID: Int64; LTime: TTime; RTime: TTime; Author: TCommentAuthor; AContent: string; AFormat: TCommentFormat; AEffect: TCommentEffect);
@@ -487,7 +496,7 @@ var
   FrameBytes: Int64;
 begin
   if not SysReady or FClosing then Exit;
-  if Assigned(DThread) or Assigned(RThread) or Assigned(UThread) then begin
+  if FStopping or Assigned(DThread) or Assigned(RThread) or Assigned(UThread) then begin
     if not FStopping and Assigned(DThread) and not DThread.Finished and
        Assigned(RThread) and not RThread.Finished and
        Assigned(UThread) and not UThread.Finished then Exit;
@@ -1607,7 +1616,7 @@ begin
   try
     Item := FindCommentLocked(CommentID);
     if not Assigned(Item) then Exit;
-    // The renderer can still be measuring the published string.
+    Item.Content := '';
     Item.Status := Removed;
   finally
     CommentPoolMutex.Release;

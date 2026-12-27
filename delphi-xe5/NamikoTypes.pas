@@ -86,6 +86,7 @@ type
 type
   TLiveComment = class(TObject)
     Body: TComment;
+    Content: string; // snapshot so a UI deletion can clear the original safely
     Effect: TCommentEffect; // private copy, mutated only by the renderer
     Status: TLiveCommentStatus;
     ChannelLayer: Integer;

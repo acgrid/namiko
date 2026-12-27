@@ -234,7 +234,7 @@ var
   Bounds: TRect;
   Frames, Distance, Speed: Integer;
 begin
-  Bounds := BuildTextPath(Item.Body.Content, Item.Body.Format);
+  Bounds := BuildTextPath(Item.Content, Item.Body.Format);
   Item.Width := Bounds.Width;
   // HeightZoom changes channel spacing, never the size of the ink bitmap.
   if FHeightZoom <= 0.01 then
@@ -310,7 +310,7 @@ begin
         try
           Entry.Left := Item.Left;
           Entry.Top := First;
-          Entry.Bitmap := GetCachedBitmap(Item.Body.Content, Item.Body.Format);
+          Entry.Bitmap := GetCachedBitmap(Item.Content, Item.Body.Format);
           FRenderBuffer.Add(Item.Body.ID, Entry);
         except
           Entry.Free;

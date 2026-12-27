@@ -10,8 +10,8 @@ type
   TDispatchThread = class(TThread)
     MDiscardBefore: Cardinal; // Discard comments older than N msec
     MAcceptAfter: Cardinal;   // Accept comments newer than N msec
-  constructor Create(DiscardBefore: Cardinal; AcceptAfter, Cycle: Cardinal;
-    var RefMainPool: TCommentCollection; var RefLivePool: TLiveCommentCollection);
+    constructor Create(DiscardBefore, AcceptAfter, Cycle: Cardinal;
+      RefMainPool: TCommentCollection; RefLivePool: TLiveCommentCollection);
   protected
     FCycle: Cardinal;
     FPoolTail: Integer;
@@ -28,8 +28,10 @@ implementation
 uses
   CtrlForm;
 
-constructor TDispatchThread.Create(DiscardBefore: Cardinal; AcceptAfter, Cycle: Cardinal; var RefMainPool: TCommentCollection; var RefLivePool: TLiveCommentCollection);
+constructor TDispatchThread.Create(DiscardBefore, AcceptAfter, Cycle: Cardinal;
+  RefMainPool: TCommentCollection; RefLivePool: TLiveCommentCollection);
 begin
+  inherited Create(True);
   MDiscardBefore := DiscardBefore;
   MAcceptAfter := AcceptAfter;
   FCycle := Cycle;
@@ -38,7 +40,6 @@ begin
   FMainPool := RefMainPool;
   if not Assigned(RefLivePool) then raise Exception.Create('RefLivePool is not initialized.');
   FLivePool := RefLivePool;
-  inherited Create(True);
 end;
 
 procedure TDispatchThread.CheckPool(From: Integer; Till: Integer);
@@ -82,6 +83,7 @@ begin
   Live := TLiveComment.Create;
   try
     Live.Body := AComment;
+    Live.Content := AComment.Content;
     Live.Effect := AComment.Effect;
     LiveCommentPoolMutex.Acquire;
     try
