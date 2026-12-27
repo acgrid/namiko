@@ -453,7 +453,7 @@ begin
     try
       GdipCreateCachedBitmap(pGDIbmp, pGraphics, Result); // AV in RDP
     finally
-      GdipFree(pGDIbmp);
+      GdipDisposeImage(pGDIbmp);
     end;
   finally
     VirtualFree(bmpBits, 0, MEM_RELEASE);
