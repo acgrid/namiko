@@ -9,7 +9,8 @@ uses
   function LoadJPEGPictureFile(Bitmap: TBitmap; FilePath: string): Boolean;
   function SaveJPEGPictureFile(Bitmap: TBitmap; FilePath, FileName: string;
   Quality: Integer): Boolean;
-  function JPEGDimensions(Filename : string; var FileSize: Int64; var X, Y : Word): Boolean;
+  function JPEGDimensions(Filename: string; var FileSize: Int64; var X, Y: Word): Boolean; overload;
+  function JPEGDimensions(const Bytes: TBytes; out X, Y: Word): Boolean; overload;
 implementation
 
 type
@@ -132,70 +133,72 @@ begin
   end;
 end; {SaveJPEGPictureFile}
 
-function JPEGDimensions(Filename : string; var FileSize: Int64; var X, Y : Word): Boolean;
+// Skip whole marker segments, including APP data containing EXIF thumbnails.
+// On success the stream is positioned just after the first scan header.
+function ReadJPEGHeader(Stream: TStream; out X, Y: Word): Boolean;
 var
-  SegmentPos : Integer;
-  SOIcount : Integer;
-  b : byte;
+  Marker: Byte;
+  Signature, SegmentLength: Word;
+  Next, Total: Int64;
 begin
-  Result  := False;
-  with TFileStream.Create(Filename, fmOpenRead or fmShareDenyNone) do
-  begin
-    try
-      FileSize := Size;
-      X := 0;
-      Y := 0;
-      if Size < 10 then Exit;
-      Position := 0;
-      Read(X, 2);
-      if (X <> $D8FF) then
-        Exit;
-      SOIcount  := 0;
-      Position  := 0;
-      while (Position + 7 < Size) do
-      begin
-        Read(b, 1);
-        if (b = $FF) then begin
-          Read(b, 1);
-          if (b = $D8) then
-            inc(SOIcount);
-          if (b = $DA) then
-            break;
-        end; {if}
-      end; {while}
-      if (b <> $DA) then
-        exit;
-      SegmentPos  := -1;
-      Position    := 0;
-      while (Position + 7 < Size) do
-      begin
-        Read(b, 1);
-        if (b = $FF) then
-        begin
-          Read(b, 1);
-          if (b in [$C0, $C1, $C2]) then
-          begin
-            SegmentPos  := Position;
-            dec(SOIcount);
-            if (SOIcount = 0) then
-              break;
-          end; {if}
-        end; {if}
-      end; {while}
-      if (SegmentPos = -1) then
-        exit;
-      if (Position + 7 > Size) then
-        exit;
-      Position := SegmentPos + 3;
-      Read(Y, 2);
-      Read(X, 2);
+  Result := False;
+  X := 0;
+  Y := 0;
+  Total := Stream.Size;
+  if (Stream.Read(Signature, 2) <> 2) or (Signature <> $D8FF) then Exit;
+  while Stream.Position < Total do begin
+    if (Stream.Read(Marker, 1) <> 1) or (Marker <> $FF) then Exit;
+    repeat
+      if Stream.Read(Marker, 1) <> 1 then Exit;
+    until Marker <> $FF;
+    if Marker in [$00, $D0..$D9] then Exit;
+    if Marker = $01 then Continue;
+    if Stream.Read(SegmentLength, 2) <> 2 then Exit;
+    SegmentLength := Swap(SegmentLength);
+    if SegmentLength < 2 then Exit;
+    Next := Stream.Position + SegmentLength - 2;
+    if Next > Total then Exit;
+    if Marker in [$C0..$C2] then begin
+      if SegmentLength < 8 then Exit;
+      Stream.Seek(1, soCurrent); // sample precision
+      if (Stream.Read(Y, 2) <> 2) or (Stream.Read(X, 2) <> 2) then Exit;
       X := Swap(X);
       Y := Swap(Y);
-      Result  := true;
-    finally
-      Free;
-    end; {try}
-  end; {with}
-end; {JPEGDimensions}
+    end;
+    Stream.Position := Next;
+    if Marker = $DA then
+      Exit((SegmentLength >= 8) and (X > 0) and (Y > 0) and (Next < Total));
+  end;
+end;
+
+function JPEGDimensions(Filename: string; var FileSize: Int64; var X, Y: Word): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Stream := TFileStream.Create(Filename, fmOpenRead or fmShareDenyNone);
+  try
+    FileSize := Stream.Size;
+    Result := ReadJPEGHeader(Stream, X, Y);
+  finally
+    Stream.Free;
+  end;
+end;
+
+function JPEGDimensions(const Bytes: TBytes; out X, Y: Word): Boolean;
+var
+  Stream: TBytesStream;
+  I: NativeInt;
+begin
+  Stream := TBytesStream.Create(Bytes);
+  try
+    if not ReadJPEGHeader(Stream, X, Y) then Exit(False);
+    // A camera may append padding, metadata or another image after EOI.
+    for I := Stream.Position to High(Bytes) - 1 do
+      if (Bytes[I] = $FF) and (Bytes[I + 1] = $D9) then Exit(True);
+    Result := False;
+  finally
+    Stream.Free;
+  end;
+end;
 
 end.

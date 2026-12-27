@@ -92,7 +92,6 @@ var
   Path, TempPath: string;
   Bytes: TBytes;
   Stream: TFileStream;
-  FileSize: Int64;
   Width, Height: Word;
 begin
   if not IsValidImageKey(Job.ImageKey) then begin
@@ -102,8 +101,10 @@ begin
   Path := TImageComment.FileNameForKey(Job.ImageKey);
   FLastProgress := -1;
   Bytes := RequestBytes(ActionURL('image-download') + '&image=' + Job.ImageKey, MaxImageBytes);
-  if (Length(Bytes) < 4) or (Bytes[High(Bytes) - 1] <> $FF) or (Bytes[High(Bytes)] <> $D9) then
-    raise EStreamError.Create('JPEG 文件不完整');
+  if not JPEGDimensions(Bytes, Width, Height) then
+    raise EStreamError.Create('JPEG 文件无效或不完整');
+  if Int64(Width) * Height > 32 * 1024 * 1024 then
+    raise EStreamError.Create('JPEG 尺寸无效');
 
   // Never truncate a previously valid image on an interrupted download.
   TempPath := Path + '.' + TGUID.NewGuid.ToString + '.part';
@@ -114,9 +115,6 @@ begin
     finally
       Stream.Free;
     end;
-    if not JPEGDimensions(TempPath, FileSize, Width, Height) or (Width = 0) or (Height = 0)
-       or (Int64(Width) * Height > 32 * 1024 * 1024) then
-      raise EStreamError.Create('JPEG 尺寸无效');
     if Terminated then Exit;
     if not MoveFileEx(PChar(TempPath), PChar(Path), MOVEFILE_REPLACE_EXISTING) then
       RaiseLastOSError;
