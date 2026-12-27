@@ -262,6 +262,7 @@ function EncrypKey(Src: string; Key: string): string;
 function UncrypKey(Src: string; Key: string): string;
 
 function ColorToAlphaColor(Color: TColor; Opacity: Byte): TAlphaColor;
+function ParseAlphaColor(const Text: string; Fallback: TAlphaColor): TAlphaColor;
 
 function ShiftStateToInt(Shift: TShiftState): Cardinal;
 
@@ -1100,8 +1101,8 @@ var
 begin
   with frmConfig do begin
     NetDefaultFontName := StringItems['NetComment.FontName'];
-    NetDefaultFontSize := IntegerItems['NetComment.FontSize'].ToDouble;
-    NetDefaultFontColor := StringToAlphaColor(StringItems['NetComment.FontColor']);
+    NetDefaultFontSize := EnsureRange(IntegerItems['NetComment.FontSize'], 8, 256);
+    NetDefaultFontColor := ParseAlphaColor(StringItems['NetComment.FontColor'], TAlphaColors.Green);
     NetDefaultFontStyle := IntegerItems['NetComment.FontStyle'];
     NetDefaultDuration := IntegerItems['NetComment.Duration'];
     NetDefaultOpacity := IntegerItems['NetComment.Opacity'];
@@ -1109,8 +1110,8 @@ begin
     SafeFontName(NetDefaultFontName, 'Arial');
 
     OfficialFontName := StringItems['OfficialComment.FontName'];
-    OfficialFontSize := IntegerItems['OfficialComment.FontSize'].ToDouble;
-    OfficialFontColor := StringToAlphaColor(StringItems['OfficialComment.FontColor']);
+    OfficialFontSize := EnsureRange(IntegerItems['OfficialComment.FontSize'], 8, 256);
+    OfficialFontColor := ParseAlphaColor(StringItems['OfficialComment.FontColor'], TAlphaColors.Blue);
     OfficialFontStyle := IntegerItems['OfficialComment.FontStyle'];
     OfficialDuration := IntegerItems['OfficialComment.Duration'];
     OfficialOpacity := IntegerItems['OfficialComment.Opacity'];
@@ -1142,8 +1143,8 @@ begin
     MTitleLeft := IntegerItems['Title.Left'];
     MTitleTop := IntegerItems['Title.Top'];
     MTitleFontName := StringItems['Title.FontName'];
-    MTitleFontSize := IntegerItems['Title.FontSize'].ToDouble;
-    MTitleFontColor := StringToAlphaColor(StringItems['Title.FontColor']);
+    MTitleFontSize := EnsureRange(IntegerItems['Title.FontSize'], 8, 256);
+    MTitleFontColor := ParseAlphaColor(StringItems['Title.FontColor'], TAlphaColors.Red);
     SafeFontName(MTitleFontName, 'Arial');
   end;
 end;
@@ -1518,7 +1519,7 @@ procedure TfrmControl.cobNetCFontSizeChange(Sender: TObject);
 var
   FontSize: Integer;
 begin
-  FontSize := StrToIntDef(cobNetCFontSize.Text,20);
+  FontSize := EnsureRange(StrToIntDef(cobNetCFontSize.Text, 20), 8, 256);
   NetDefaultFontSize := FontSize.ToDouble;
   if frmDemo.Visible then frmDemo.NetCDemo.Font.Size := FontSize;
 end;
@@ -1545,7 +1546,7 @@ procedure TfrmControl.cobOfficialCFontSizeChange(Sender: TObject);
 var
   FontSize: Integer;
 begin
-  FontSize := StrToIntDef(cobOfficialCFontSize.Text,20);
+  FontSize := EnsureRange(StrToIntDef(cobOfficialCFontSize.Text, 20), 8, 256);
   OfficialFontSize := FontSize.ToDouble;
   if frmDemo.Visible then frmDemo.OfficialCDemo.Font.Size := FontSize;
 end;
@@ -1655,6 +1656,33 @@ var
 begin
   RGBColor := ColorToRGB(Color);
   Result := MakeColor(GetRValue(RGBColor), GetGValue(RGBColor), GetBValue(RGBColor), Opacity);
+end;
+
+function ParseAlphaColor(const Text: string; Fallback: TAlphaColor): TAlphaColor;
+var
+  S: string;
+  Color: Integer;
+  Value: Int64;
+begin
+  S := Trim(Text);
+  if IdentToColor(S, Color) then
+    Exit(ColorToAlphaColor(TColor(Color), 255));
+
+  // Normalize the RTL hex prefixes before looking up names. IdentToAlphaColor
+  // can itself raise on a malformed 'x...' value.
+  if (S <> '') and CharInSet(S[1], ['#', 'x', 'X']) then begin
+    if (S[1] = '#') and (Length(S) <> 9) then S := ''
+    else S[1] := '$';
+  end;
+  if IdentToAlphaColor('cla' + S, Color) or IdentToAlphaColor(S, Color) then
+    Exit(TAlphaColor(Color));
+  if TryStrToInt64(S, Value) and (Value >= Low(Integer)) and (Value <= High(Cardinal)) then
+    Exit(TAlphaColor(Value));
+
+  Result := Fallback;
+  if Assigned(frmLog) then
+    frmLog.LogAdd(Format('颜色值无效 "%s"，使用默认值 #%s', [Text, IntToHex(Fallback, 8)]),
+      '配置', logWarning);
 end;
 
 initialization

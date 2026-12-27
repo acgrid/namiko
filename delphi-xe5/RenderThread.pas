@@ -111,8 +111,8 @@ begin
   CheckGdip(GdipCreatePath(FillModeAlternate, FPPath));
   BorderWidth := EnsureRange(frmConfig.IntegerItems['Display.BorderWidth'], 0, 5);
   if BorderWidth > 0 then begin
-    CheckGdip(GdipCreatePen1(StringToAlphaColor(frmConfig.StringItems['Display.BorderColor']),
-      BorderWidth, UnitWorld, FPPen));
+    CheckGdip(GdipCreatePen1(ParseAlphaColor(frmConfig.StringItems['Display.BorderColor'],
+      TAlphaColors.Black), BorderWidth, UnitWorld, FPPen));
     CheckGdip(GdipSetPenLineJoin(FPPen, LineJoinRound));
   end;
 end;
@@ -127,6 +127,13 @@ begin
   if Assigned(FPStringFormat) then GdipDeleteStringFormat(FPStringFormat);
 end;
 
+function RenderFontSize(Value: Single): Single;
+begin
+  // Protocol font sizes below the UI minimum are valid.
+  if IsNan(Value) then Exit(1);
+  Result := EnsureRange(Value, Single(1), Single(256));
+end;
+
 function TRenderThread.BuildTextPath(const Text: string; const Style: TCommentFormat): TRect;
 var
   Family: GpFontFamily;
@@ -138,7 +145,7 @@ begin
     CheckGdip(GdipGetGenericFontFamilySansSerif(Family));
   try
     CheckGdip(GdipAddPathString(FPPath, PWideChar(Text), Length(Text), Family,
-      Style.FontStyle, Style.FontSize, @Layout, FPStringFormat));
+      Style.FontStyle, RenderFontSize(Style.FontSize), @Layout, FPStringFormat));
     CheckGdip(GdipGetPathWorldBounds(FPPath, @Ink, nil, FPPen));
     // Include overhangs, the actual stroke and one antialiasing pixel on all edges.
     Result := TRect.Create(Floor(Ink.X) - 1, Floor(Ink.Y) - 1,
@@ -240,7 +247,7 @@ begin
   if FHeightZoom <= 0.01 then
     Item.Height := Max(1, Bounds.Height)
   else
-    Item.Height := Max(1, Round(FHeightZoom * Item.Body.Format.FontSize));
+    Item.Height := Max(1, Round(FHeightZoom * RenderFontSize(Item.Body.Format.FontSize)));
   if Item.Effect.Display = Scroll then begin
     Item.Left := FWidth - 1;
     Distance := Item.Width + FWidth;
