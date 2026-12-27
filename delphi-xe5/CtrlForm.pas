@@ -179,7 +179,7 @@ type
     procedure CreateCommentWindow();
     procedure StartThreads();
     procedure TerminateThreads;
-    function FinishThreads: Boolean;
+    function FinishThreads(Wait: Boolean = True): Boolean;
     procedure DrainFrames;
     function FindCommentLocked(CommentID: Integer): TComment;
     procedure SafeFontName(var FontName: string; Fallback: string);
@@ -598,14 +598,22 @@ begin
   Result := True;
 end;
 
-function TfrmControl.FinishThreads: Boolean;
+function TfrmControl.FinishThreads(Wait: Boolean): Boolean;
 var
+  Workers: TArray<TThread>;
+  Worker: TThread;
   Item: TLiveComment;
 begin
-  Result := WaitForWorker(DThread) and WaitForWorker(RThread) and WaitForWorker(UThread)
-    and WaitForWorker(HThread) and WaitForWorker(TCPThread)
-    and WaitForWorker(FImageWorker) and WaitForWorker(FMessageWorker);
-  if not Result then Exit; // Leave shared data alive for an outstanding worker.
+  Workers := TArray<TThread>.Create(DThread, RThread, UThread, HThread, TCPThread,
+    FImageWorker, FMessageWorker);
+  // A timer retry must never pump messages or wait for a pending OS call.
+  if not Wait then
+    for Worker in Workers do
+      if Assigned(Worker) and (not Worker.Finished or
+         (WaitForSingleObject(Worker.Handle, 0) <> WAIT_OBJECT_0)) then Exit(False);
+  for Worker in Workers do
+    if not WaitForWorker(Worker) then Exit(False);
+  Result := True;
   FreeAndNil(DThread);
   FreeAndNil(RThread);
   FreeAndNil(UThread);
@@ -751,6 +759,12 @@ var
   HRunning, DRunning, RRunning, URunning: Boolean;
   str: string;
 begin
+  if FClosing then Exit;
+  if FStopping then begin
+    FinishThreads(False);
+    Exit;
+  end;
+
   {case grpTiming.ItemIndex of
     0: InternalTime := Time();
     1,2: if not Freezing then InternalTime := InternalTime + TimerGeneral.Interval / 86400000;
@@ -897,16 +911,19 @@ begin
 end;
 
 procedure TfrmControl.btnEscAllClick(Sender: TObject);
+var
+  Escaped: Boolean;
 begin
   if not Assigned(UThread) then Exit;
   GraphicSharedMutex.Acquire;
   try
-    UThread.MEscape := not UThread.MEscape;
+    Escaped := not UThread.MEscape;
+    UThread.MEscape := Escaped;
   finally
     GraphicSharedMutex.Release;
   end;
   // Hide immediately even if a frozen/idle presenter has no new frame.
-  if UThread.MEscape then begin
+  if Escaped then begin
     ShowWindow(CCWnd, SW_HIDE);
     btnEscAll.Caption := '解除屏蔽(&N)';
   end
@@ -1478,6 +1495,7 @@ begin
         end;
         LogEvent('创建并启动TCP线程');
         TCPThread := TCPClientThread.Create(editNetTCP.Text);
+        TCPThread.Start;
         Networking := True;
         RadioGroupModes.Enabled := False;
         editNetTCP.Enabled := False;

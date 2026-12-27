@@ -26,7 +26,7 @@ var
   PortText: string;
   C: Char;
 begin
-  inherited Create(False);
+  inherited Create(True);
   ConnectionString := Trim(ConnectionString);
   Colon := Pos(':', ConnectionString);
   Slash := Pos('/', ConnectionString);
