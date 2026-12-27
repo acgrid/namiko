@@ -12,6 +12,15 @@ const
   MaxUnixTime = 253402214399; // allow one day for local time conversion
 
 type
+  TBoundedStream = class(TMemoryStream)
+  private
+    FLimit: Integer;
+  public
+    constructor Create(ALimit: Integer);
+    procedure SetSize(const NewSize: Int64); override;
+    function Write(const Buffer; Count: TNativeCount): TNativeCount; override;
+  end;
+
   THTTPThread = class(TThread)
   private
     FDeadline: UInt64;
@@ -101,19 +110,29 @@ uses
   System.Math, System.NetEncoding, Vcl.GraphUtil, Winapi.Windows, IdExceptionCore,
   CfgForm, CtrlForm, LogForm, HexieForm, ImageMgrForm, MsgViewForm;
 
-type
-  TBoundedStream = class(TMemoryStream)
-  protected
-    procedure SetCapacity(NewCapacity: NativeInt); override;
-  public
-    Limit: Integer;
-  end;
-
-procedure TBoundedStream.SetCapacity(NewCapacity: NativeInt);
+constructor TBoundedStream.Create(ALimit: Integer);
 begin
-  if (NewCapacity < 0) or (NewCapacity > Limit) then
+  inherited Create;
+  if ALimit < 0 then raise EArgumentOutOfRangeException.Create('响应大小限制无效');
+  FLimit := ALimit;
+end;
+
+procedure TBoundedStream.SetSize(const NewSize: Int64);
+begin
+  if (NewSize < 0) or (NewSize > FLimit) then
     raise EStreamError.Create('响应超过大小限制');
-  inherited;
+  inherited SetSize(NewSize);
+end;
+
+function TBoundedStream.Write(const Buffer; Count: TNativeCount): TNativeCount;
+var
+  Offset: Int64;
+begin
+  // Capacity is rounded up by the RTL and can be reused without SetCapacity.
+  Offset := Position;
+  if (Count < 0) or (Offset < 0) or (Offset > Int64(FLimit) - Count) then
+    raise EStreamError.Create('响应超过大小限制');
+  Result := inherited Write(Buffer, Count);
 end;
 
 function ParseUTF8JSON(const Bytes: TBytes): TJSONValue;
@@ -250,9 +269,8 @@ var
   Stream: TBoundedStream;
 begin
   if Terminated then Abort;
-  Stream := TBoundedStream.Create;
+  Stream := TBoundedStream.Create(Limit);
   try
-    Stream.Limit := Limit;
     FDeadline := GetTickCount64 + 30000;
     Worker.Get(URL, Stream);
     if Terminated then Abort;
