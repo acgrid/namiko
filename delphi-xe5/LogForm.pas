@@ -8,7 +8,7 @@ uses
   Vcl.ExtCtrls, System.Generics.Collections, SyncObjs, Math, Clipbrd, NamikoTypes;
 
 type
-  TLog = class(TObject)
+  TLog = record
     private
       FTime: TDateTime;
       FSource: string;
@@ -24,7 +24,7 @@ type
   end;
 
 type
-  TLogCollection = TObjectList<TLog>;
+  TLogCollection = TQueue<TLog>;
 
 type
   TfrmLog = class(TForm)
@@ -55,8 +55,10 @@ type
 var
   frmLog: TfrmLog;
   APP_DIR: string;
-  SecurityAttribute: TSecurityAttributes;
-  LogMutex: TMutex;
+  LogMutex: TCriticalSection;
+
+const
+  MaxLogEntries = 3000;
 
 implementation
 
@@ -74,17 +76,21 @@ procedure TfrmLog.BtnSaveLogClick(Sender: TObject);
 var
   Buffer: TStringList;
   Log: TLog;
-  i: Integer;
+  Snapshot: TArray<TLog>;
   Encoding: TEncoding;
 begin
   if SaveLogFileDialog.Execute then begin
     TimerLogUpdate.Enabled := False;
     Buffer := TStringList.Create();
     try
-      for i := 0 to Logs.Count - 1 do begin
-        Log := Logs.Items[i];
-        Buffer.Add(DateTimeToStr(Log.Time) + ' - ' + Log.Source + ' [' + Log.Level + '] ' + Log.Info);
+      LogMutex.Acquire;
+      try
+        Snapshot := Logs.ToArray;
+      finally
+        LogMutex.Release;
       end;
+      for Log in Snapshot do
+        Buffer.Add(DateTimeToStr(Log.Time) + ' - ' + Log.Source + ' [' + Log.Level + '] ' + Log.Info);
       case SaveLogFileDialog.EncodingIndex of
         0: Encoding := TEncoding.UTF8;
         1: Encoding := TEncoding.Unicode;
@@ -94,9 +100,9 @@ begin
       end;
       Buffer.SaveToFile(SaveLogFileDialog.FileName, Encoding);
     finally
-      Buffer.Free();
+      Buffer.Free;
+      TimerLogUpdate.Enabled := True;
     end;
-    TimerLogUpdate.Enabled := True;
   end;
 
 end;
@@ -125,8 +131,7 @@ begin
   Self.Left := Screen.Width - Self.Width;
   // Initilize logger
   LatestLogIndex := 0;
-  Logs := TLogCollection.Create(True);
-  LogMutex.Release;
+  Logs := TLogCollection.Create;
   LogAdd('创建日志池完成','日志',logInfo);
   // Start log updating
   TimerLogUpdate.Enabled := True;
@@ -134,6 +139,7 @@ end;
 
 procedure TfrmLog.FormDestroy(Sender: TObject);
 begin
+  TimerLogUpdate.Enabled := False;
   Logs.Free;
 end;
 
@@ -154,7 +160,11 @@ procedure TfrmLog.LogAdd(Info: string; Src: string = '未知'; Level: TLogType =
 begin
   LogMutex.Acquire;
   try
-    Logs.Add(TLog.Create(Info, Src, Level));
+    if Logs.Count = MaxLogEntries then begin
+      Logs.Dequeue;
+      if LatestLogIndex > 0 then Dec(LatestLogIndex);
+    end;
+    Logs.Enqueue(TLog.Create(Info, Src, Level));
   finally
     LogMutex.Release;
   end;
@@ -162,32 +172,44 @@ end;
 
 procedure TfrmLog.LogListDblClick(Sender: TObject);
 begin
-  Clipboard.AsText := LogList.Items.Item[LogList.ItemIndex].SubItems.Strings[2];
+  if Assigned(LogList.Selected) then Clipboard.AsText := LogList.Selected.SubItems[2];
 end;
 
 procedure TfrmLog.LogUpdate(Reload: Boolean = False);
 var
-  i, StartIndex, FrontierIndex: Integer;
-  ThisLog: TLog;
+  I, First: Integer;
+  Snapshot: TArray<TLog>;
+  Entry: TLog;
 begin
-  if Reload or (Logs.Count > LatestLogIndex) then begin
-    StartIndex := IfThen(Reload, 0, LatestLogIndex);
-    FrontierIndex := Logs.Count - 1;
-    if Reload then LogList.Items.Clear;
-    for i := StartIndex to FrontierIndex do begin
-      ThisLog := Logs.Items[i];
-      // Filter
-      if (ComboFilter.ItemIndex > 0) and (ComboFilter.ItemIndex <> Ord(ThisLog.FLevel) + 1) then Continue;
-      // Add
-      with LogList.Items.Insert(0) do begin
-        Caption := TimeToStr(ThisLog.Time);
-        SubItems.Add(ThisLog.Source);
-        SubItems.Add(ThisLog.Level);
-        SubItems.Add(ThisLog.Info);
+  LogMutex.Acquire;
+  try
+    if not Reload and (LatestLogIndex = Logs.Count) then Exit;
+    First := IfThen(Reload, 0, LatestLogIndex);
+    Snapshot := Logs.ToArray;
+    LatestLogIndex := Length(Snapshot);
+  finally
+    LogMutex.Release;
+  end;
+
+  LogList.Items.BeginUpdate;
+  try
+    if Reload or (First = 0) then LogList.Items.Clear;
+    for I := First to High(Snapshot) do begin
+      Entry := Snapshot[I];
+      if (ComboFilter.ItemIndex > 0) and
+         (ComboFilter.ItemIndex <> Ord(Entry.FLevel) + 1) then Continue;
+      if LogList.Items.Count = MaxLogEntries then LogList.Items.Delete(0);
+      with LogList.Items.Add do begin
+        Caption := TimeToStr(Entry.Time);
+        SubItems.Add(Entry.Source);
+        SubItems.Add(Entry.Level);
+        SubItems.Add(Entry.Info);
       end;
     end;
-    LatestLogIndex := FrontierIndex + 1;
+  finally
+    LogList.Items.EndUpdate;
   end;
+  if LogList.Items.Count > 0 then LogList.Items[LogList.Items.Count - 1].MakeVisible(False);
 end;
 
 procedure TfrmLog.TimerLogUpdateTimer(Sender: TObject);
@@ -216,10 +238,7 @@ end;
 
 initialization
   APP_DIR := ExtractFilePath(ParamStr(0));
-  SecurityAttribute.nLength := SizeOf(TSecurityAttributes);
-  SecurityAttribute.lpSecurityDescriptor := nil;
-  SecurityAttribute.bInheritHandle := False;
-  LogMutex := TMutex.Create(@SecurityAttribute,True,'main_log_m');
+  LogMutex := TCriticalSection.Create;
 
 finalization
   LogMutex.Free;

@@ -44,7 +44,6 @@ begin
   except
     ReportLog('和谐列表为空');
   end;
-  HexieMutex.Release;
 end;
 
 procedure TfrmWordList.btnDoneClick(Sender: TObject);
@@ -89,7 +88,8 @@ begin
     try
       Hexier.Subject := Content;
       for i := 0 to HexieList.Lines.Count - 1 do begin
-        Hexier.RegEx := HexieList.Lines.Strings[i];
+        if Trim(HexieList.Lines[i]) = '' then Continue;
+        Hexier.RegEx := HexieList.Lines[i];
         if Hexier.Match then begin
           Result := True;
           Exit;

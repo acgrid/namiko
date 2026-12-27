@@ -242,11 +242,11 @@ type
 var
   frmControl: TfrmControl;
   // Thread Sync Objects
-  SharedConfigurationMutex, GraphicSharedMutex, {HTTPSharedMutex,} HexieMutex,
-  CommentPoolMutex, LiveCommentPoolMutex, UpdateQueueMutex: TMutex;
+  SharedConfigurationMutex, GraphicSharedMutex, HexieMutex,
+  CommentPoolMutex, LiveCommentPoolMutex, UpdateQueueMutex: TCriticalSection;
   UpdateLockEvent: TLightweightEvent;
-  DispatchS, UpdateS: TSemaphore;
-  DefaultSA: TSecurityAttributes; // Use to create thread objects
+  DispatchEvent, RenderWake: TEvent;
+  UpdateS: TSemaphore;
   // Comment Layered Window
   CCWnd,hInst: THandle;
   CCWinClass: TWndClassEx; // WNDCLASSEX wndcls;
@@ -334,7 +334,7 @@ begin
   try
     // Main Proc to complete this operation
     CommentPool.Add(AComment);
-    DispatchS.Release;
+    DispatchEvent.SetEvent;
   finally
     CommentPoolMutex.Release;
   end;
@@ -491,7 +491,9 @@ begin
       CreateD := False;
   end;
   if CreateD then begin
-    DThread := TDispatchThread.Create(20000,300,CommentPool,LiveCommentPool);
+    DThread := TDispatchThread.Create(
+      EnsureRange(frmConfig.IntegerItems['Pool.DispatchSince'], 0, 600) * 1000, 300,
+      EnsureRange(frmConfig.IntegerItems['Pool.DispatchCycle'], 1, 1000), CommentPool, LiveCommentPool);
     LogEvent('创建调度线程');
     DThread.Start;
   end;
@@ -523,6 +525,9 @@ procedure TfrmControl.TerminateThreads;
 begin
   if Assigned(DThread) and DThread.Started then DThread.Terminate;
   if Assigned(RThread) and RThread.Started then RThread.Terminate;
+  DispatchEvent.SetEvent;
+  RenderWake.SetEvent;
+  UpdateLockEvent.SetEvent;
   if Assigned(UThread) and UThread.Started then begin
     UThread.Terminate;
     UpdateS.Release; // Empty Operation
@@ -573,7 +578,6 @@ begin
   LoadSetting(); // Call After APP_DIR
   LogEvent('初始化配置');
   ReloadControls();
-  //HTTPSharedMutex.Release;
   //Set Path
   SaveDialog.InitialDir := APP_DIR;
   //Register Hotkey
@@ -588,12 +592,9 @@ begin
   TrayIcon.Hint := Caption;
   //Pools
   CommentPool := TCommentCollection.Create(True);
-  CommentPoolMutex.Release;
   LiveCommentPool := TLiveCommentCollection.Create(True);
-  LiveCommentPoolMutex.Release;
   UpdateQueue := TRenderUnitQueue.Create();
   UpdateQueue.Capacity := 1024;
-  UpdateQueueMutex.Release;
   LogEvent('创建弹幕池和临时空间');
   CreateCommentWindow;
   if CCWnd = 0 then begin
@@ -605,9 +606,6 @@ begin
     SysReady := True;
     // Thread
     StartThreads;
-    // IMPORTANT!
-    SharedConfigurationMutex.Release;
-    GraphicSharedMutex.Release;
     //Notify Complete
     LogEvent('初始化完毕');
     StatusBar.Panels[0].Text := '控制台初始化完毕';
@@ -1524,18 +1522,15 @@ end;
 
 initialization
   CoInitialize(nil);
-  DefaultSA.nLength := SizeOf(TSecurityAttributes);
-  DefaultSA.lpSecurityDescriptor := nil;
-  DefaultSA.bInheritHandle := False;
-  CommentPoolMutex := TMutex.Create(@DefaultSA,True,'main_pool_m');
-  SharedConfigurationMutex := TMutex.Create(@DefaultSA,True,'shared_cfg_m');
-  GraphicSharedMutex := TMutex.Create(@DefaultSA,True,'shared_gui_m');
-  HexieMutex := TMutex.Create(@DefaultSA,True,'shared_hx_m');
-  //HTTPSharedMutex := TMutex.Create(@DefaultSA,True,'shared_http_m');
-  LiveCommentPoolMutex := TMutex.Create(@DefaultSA,True,'live_pool_m');
-  UpdateQueueMutex := TMutex.Create(@DefaultSA,True,'render_queue_m');
-  DispatchS := TSemaphore.Create(@DefaultSA,0,1024,'dispatch_s',False);
-  UpdateS := TSemaphore.Create(@DefaultSA,0,1024,'update_s',False);
+  CommentPoolMutex := TCriticalSection.Create;
+  SharedConfigurationMutex := TCriticalSection.Create;
+  GraphicSharedMutex := TCriticalSection.Create;
+  HexieMutex := TCriticalSection.Create;
+  LiveCommentPoolMutex := TCriticalSection.Create;
+  UpdateQueueMutex := TCriticalSection.Create;
+  DispatchEvent := TEvent.Create(nil, False, False, '');
+  RenderWake := TEvent.Create(nil, False, False, '');
+  UpdateS := TSemaphore.Create(nil, 0, 1024, '');
   UpdateLockEvent := TLightweightEvent.Create;
   UpdateLockEvent.SetEvent;
 
@@ -1544,10 +1539,10 @@ finalization
   SharedConfigurationMutex.Free();
   GraphicSharedMutex.Free();
   HexieMutex.Free;
-  //HTTPSharedMutex.Free();
   LiveCommentPoolMutex.Free();
   UpdateQueueMutex.Free();
-  DispatchS.Free();
+  DispatchEvent.Free;
+  RenderWake.Free;
   UpdateS.Free();
   UpdateLockEvent.Free;
   CoUninitialize();
