@@ -295,7 +295,7 @@ begin
   MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','FontStyle','官方弹幕字形，目前支持0=常规，1=加粗',0,0,1,1));
   MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','Duration','官方弹幕时长(ms)',5000,1000,10000,100));
   MyConfig.Add(TIntegerConfiguration.Create('OfficialComment','Opacity','官方弹幕默认不透明度',255,0,255,1));
-  MyConfig.Add(TIntegerConfiguration.Create('Connection','Mode','通讯模式。0 = UDP Passive 1 = HTTP Poll',1,0,1,1));
+  MyConfig.Add(TIntegerConfiguration.Create('Connection','Mode','通讯模式。0 = UDP 监听，1 = HTTP 轮询，2 = TCP 客户端',1,0,2,1));
   MyConfig.Add(TIntegerConfiguration.Create('Connection','Port','UDP模式监听端口',20000,1,65535,1));
   MyConfig.Add(TStringConfiguration.Create('Connection','Key','已加密通讯密钥，请勿在此修改','61E075CEC8CCC9C8CC3455BE98A4BCC4'));
   MyConfig.Add(TStringConfiguration.Create('Connection','Host','HTTP模式请求页面，要求使用版本6格式(JSON)','http://localhost/fetchcomment.php'));

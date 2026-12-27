@@ -1,16 +1,14 @@
-unit TCPClientWorker;
+﻿unit TCPClientWorker;
 
 interface
 
 uses
-  System.Classes, NamikoTypes, LogForm, IdTCPClient, IdSocketHandle, System.JSON;
+  System.Classes, NamikoTypes, LogForm, IdTCPClient, IdGlobal;
 
 type
   TCPClientThread = class(TThread)
   constructor Create(ConnectionString: string);
-  destructor Destroy(); override;
   protected
-    Client: TIdTCPClient;
     FHost, FActivity: string;
     FPort: Word;
     procedure Execute; override;
@@ -20,80 +18,62 @@ type
 implementation
 
 uses
-  CtrlForm, System.SysUtils;
-
-{ 
-  Important: Methods and properties of objects in visual components can only be
-  used in a method called using Synchronize, for example,
-
-      Synchronize(UpdateCaption);  
-
-  and UpdateCaption could look like,
-
-    procedure TCPClientThread.UpdateCaption;
-    begin
-      Form1.Caption := 'Updated in a thread';
-    end; 
-    
-    or 
-    
-    Synchronize( 
-      procedure 
-      begin
-        Form1.Caption := 'Updated in thread via an anonymous method' 
-      end
-      )
-    );
-    
-  where an anonymous method is passed.
-  
-  Similarly, the developer can call the Queue method with similar parameters as 
-  above, instead passing another TThread class as the first parameter, putting
-  the calling thread in a queue with the other thread.
-    
-}
-
-{ TCPClientThread }
+  System.SysUtils;
 
 constructor TCPClientThread.Create(ConnectionString: string);
 var
-  PortPosition, ActivityPosition: Integer;
+  Colon, Slash, PortNumber: Integer;
+  PortText: string;
+  C: Char;
 begin
-  PortPosition := Pos(':', ConnectionString);
-  ActivityPosition := Pos('/', ConnectionString);
-  FHost := Copy(ConnectionString, 0, PortPosition);
-  FPort := StrToIntDef(Copy(ConnectionString, PortPosition + 1, ActivityPosition), 40000);
-  FActivity := Copy(ConnectionString, ActivityPosition + 1, Length(ConnectionString) - ActivityPosition);
-  inherited Create(False); // Start upon created;
-  Priority := tpHigher;
-end;
-
-destructor TCPClientThread.Destroy;
-begin
-  inherited Destroy();
+  inherited Create(False);
+  ConnectionString := Trim(ConnectionString);
+  Colon := Pos(':', ConnectionString);
+  Slash := Pos('/', ConnectionString);
+  if (Colon <= 1) or (Slash <= Colon + 1) or (Slash >= Length(ConnectionString)) then Exit;
+  FHost := Trim(Copy(ConnectionString, 1, Colon - 1));
+  FActivity := Trim(Copy(ConnectionString, Slash + 1, MaxInt));
+  PortText := Copy(ConnectionString, Colon + 1, Slash - Colon - 1);
+  for C in PortText do
+    if not CharInSet(C, ['0'..'9']) then Exit;
+  if (FHost = '') or (FActivity = '') or (Pos(#13, FActivity) > 0) or
+     (Pos(#10, FActivity) > 0) or not TryStrToInt(PortText, PortNumber) or
+     (PortNumber < 1) or (PortNumber > 65535) then Exit;
+  FPort := PortNumber;
 end;
 
 procedure TCPClientThread.Execute;
+var
+  Client: TIdTCPClient;
+  Line: string;
 begin
   NameThreadForDebugging('TCPClient');
-  { Place thread code here }
-  Client := TIdTCPClient.Create();
-  Client.Host := FHost;
-  Client.Port := FPort;
-  Client.Connect;
-  if Client.Connected then Client.Socket.Write(FActivity);
-  while Client.Connected do begin
-    if Terminated then begin
-      Client.Disconnect;
-      Exit;
-    end;
-    if Client.IOHandler.InputBufferIsEmpty then
-      Sleep(100)
-    else begin
-      ReportLog(Client.IOHandler.ReadLn());
-    end;
+  if Terminated then Exit;
+  if FPort = 0 then begin
+    ReportLog('TCP 地址格式应为 主机:端口/活动ID', logWarning);
+    Exit;
   end;
-
+  try
+    Client := TIdTCPClient.Create(nil);
+    try
+      Client.Host := FHost;
+      Client.Port := FPort;
+      Client.ConnectTimeout := 3000;
+      Client.ReadTimeout := 500;
+      Client.Connect;
+      if Terminated then Exit;
+      Client.IOHandler.Write(FActivity);
+      while not Terminated and Client.Connected do begin
+        Line := Client.IOHandler.ReadLn(LF, 500, 65536);
+        if not Client.IOHandler.ReadLnTimedOut then ReportLog(Line);
+      end;
+    finally
+      FreeAndNil(Client);
+    end;
+  except
+    on E: Exception do
+      if not Terminated then ReportLog(E.Message, logWarning);
+  end;
 end;
 
 procedure TCPClientThread.ReportLog(Info: string; Level: TLogType = logInfo);

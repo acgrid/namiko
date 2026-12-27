@@ -724,6 +724,8 @@ begin
   RRunning := False;
   URunning := False;
 
+  if Networking and (CommMode = 2) and Assigned(TCPThread) and TCPThread.Finished then
+    btnNetStartClick(Self);
   TimeNow := Time();
   if CommentPool.Count > 0 then begin
     StatusBar.Panels[1].Text := Format('弹幕数 %u',[CommentPool.Last.ID]);
@@ -1411,7 +1413,7 @@ begin
       1: begin
         if Assigned(HThread) then begin
           if HThread.Finished then
-            HThread.Free
+            FreeAndNil(HThread)
           else begin
             LogEvent('HTTP线程尚未退出，无法启动。', logWarning);
             Exit;
@@ -1425,14 +1427,18 @@ begin
       2: begin
         if Assigned(TCPThread) then begin
           if TCPThread.Finished then
-            HThread.Free
+            FreeAndNil(TCPThread)
           else begin
             LogEvent('TCP线程尚未退出，无法启动。', logWarning);
             Exit;
           end;
         end;
         LogEvent('创建并启动TCP线程');
-        TCPThread := TCPClientThread.Create(editNetTCP.Text); // Auto Start!
+        TCPThread := TCPClientThread.Create(editNetTCP.Text);
+        Networking := True;
+        RadioGroupModes.Enabled := False;
+        editNetTCP.Enabled := False;
+        btnNetStart.Caption := '停止通信(&M)';
       end;
       else begin
         LogEvent('未知模式。',logError);
