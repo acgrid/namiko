@@ -138,7 +138,7 @@ begin
     TestLabel.Left := MTitleLeft;
     TestLabel.Font.Name := MTitleFontName;
     TestLabel.Font.Size := Floor(MTitleFontSize);
-    TestLabel.Font.Color := AlphaColorToColor(RGBToBGR(MTitleFontColor));
+    TestLabel.Font.Color := AlphaColorToColor(MTitleFontColor);
 
     NetCDemo.Font.Name := NetDefaultFontName;
     NetCDemo.Font.Size := Floor(NetDefaultFontSize);

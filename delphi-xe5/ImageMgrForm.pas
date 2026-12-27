@@ -82,7 +82,7 @@ var
 implementation
 
 uses
-  JPEGUtils, ImageViewForm, HTTPImageWorker, System.Generics.Collections, CfgForm;
+  JPEGUtils, System.Math, ImageViewForm, HTTPImageWorker, System.Generics.Collections, CfgForm;
 
 {$R *.dfm}
 
@@ -106,7 +106,7 @@ end;
 
 procedure TfrmImageManager.FormCreate(Sender: TObject);
 begin
-  ImagePool := TImageCommentCollection.Create();
+  ImagePool := TImageCommentCollection.Create([doOwnsValues]);
 end;
 
 procedure TfrmImageManager.LoadImage(ImageFile: TFileName; Container: TImage);
@@ -114,6 +114,7 @@ var
   Src, Dst: TBitmap;
   MyRatio: Extended;
 begin
+  if (Container.Width <= 0) or (Container.Height <= 0) then Exit;
   Src := TBitmap.Create;
   ReportLog('加载图片' + ImageFile + '开始');
   try
@@ -125,11 +126,11 @@ begin
           MyRatio := Src.Width / Src.Height;
           if MyRatio > Container.Width / Container.Height then begin
             Dst.Width := Container.Width;
-            Dst.Height := Trunc(Dst.Width / MyRatio);
+            Dst.Height := Max(1, Trunc(Dst.Width / MyRatio));
           end
           else begin
             Dst.Height := Container.Height;
-            Dst.Width := Trunc(Container.Height * MyRatio);
+            Dst.Width := Max(1, Trunc(Container.Height * MyRatio));
           end;
           SmoothResize(Src, Dst);
           Container.Picture.Bitmap.Assign(Dst);
@@ -165,16 +166,14 @@ end;
 
 procedure TfrmImageManager.ActionCommitDisplayedExecute(Sender: TObject);
 var
-  It: TEnumerator<TPair<Int64, TImageComment>>;
+  Comment: TImageComment;
   Thread: THTTPImageWorker;
 begin
-  It := ImagePool.GetEnumerator;
-  while It.MoveNext do begin
-    if It.Current.Value.Displayed then begin
+  for Comment in ImagePool.Values do
+    if Comment.Displayed and not Comment.Committed then begin
       Thread := THTTPImageWorker.Create;
-      Thread.Commit(It.Current.Value.DBID);
+      Thread.Commit(Comment.DBID);
     end;
-  end;
 end;
 
 procedure TfrmImageManager.ActionCommitExecute(Sender: TObject);
@@ -245,14 +244,17 @@ end;
 
 procedure TfrmImageManager.ActionRemoveCommittedExecute(Sender: TObject);
 var
-  It: TEnumerator<TPair<Int64, TImageComment>>;
+  IDs: TList<Int64>;
+  ID: Int64;
+  Comment: TImageComment;
 begin
-  It := ImagePool.GetEnumerator;
-  while It.MoveNext do begin
-    if It.Current.Value.Committed then begin
-      // modify myself within iteration, dangerous?
-      NotifyDiscarded(It.Current.Value.DBID);
-    end;
+  IDs := TList<Int64>.Create;
+  try
+    for Comment in ImagePool.Values do
+      if Comment.Committed then IDs.Add(Comment.DBID);
+    for ID in IDs do NotifyDiscarded(ID);
+  finally
+    IDs.Free;
   end;
 end;
 
@@ -279,6 +281,7 @@ begin
   end;
   Comment := TImageComment.Create(ImageKey);
   Comment.DBID := ID;
+  if not Comment.Downloaded then Comment.FileSize := ImageSize;
   Comment.Time := RecvTime;
   Comment.Author := Author;
   Comment.IsSignatured := Boolean(Signature <> '');
@@ -344,7 +347,10 @@ var
   Comment: TImageComment;
 begin
   SelectedItem := ImagesListView.Selected;
-  if SelectedItem = nil then Handled := True;
+  if SelectedItem = nil then begin
+    Handled := True;
+    Exit;
+  end;
   ID := StrToInt64(SelectedItem.Caption);
   if ImagePool.ContainsKey(ID) then begin
     Comment := ImagePool.Items[ID];
@@ -403,15 +409,12 @@ end;
 
 function TfrmImageManager.FindListItem(ID: Int64): TListItem;
 var
-  It: TListItemsEnumerator;
+  Row: TListItem;
   Find: string;
 begin
   Find := IntToStr(ID);
-  It := ImagesListView.Items.GetEnumerator;
-  while It.MoveNext do begin
-    Result := It.GetCurrent;
-    if Result.Caption = Find then Exit;
-  end;
+  for Row in ImagesListView.Items do
+    if Row.Caption = Find then Exit(Row);
   Result := nil;
 end;
 

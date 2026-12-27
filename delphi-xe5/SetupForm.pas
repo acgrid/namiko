@@ -3,7 +3,7 @@ unit SetupForm;
 interface
 
 uses
-  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics,
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, System.Types, Vcl.Graphics,
   Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls;
 
 type
@@ -42,10 +42,8 @@ begin
   with frmControl do begin
     case RadioTarget.ItemIndex of
       0: begin
-        CCWinPos.Width := StrToInt(EditWidth.Text);
-        CCWinPos.Height := StrToInt(EditHeight.Text);
-        CCWinPos.Left := StrToIntDef(EditLeft.Text,0);
-        CCWinPos.Top := StrToIntDef(EditTop.Text,0);
+        CCWinPos := TRect.Create(Point(StrToIntDef(EditLeft.Text, 0),
+          StrToIntDef(EditTop.Text, 0)), StrToInt(EditWidth.Text), StrToInt(EditHeight.Text));
         Self.Hide;
       end;
       1: begin
@@ -60,10 +58,7 @@ end;
 procedure TFormDimSet.ButtonDiscardClick(Sender: TObject);
 begin
   with frmControl do begin
-    CCWinPos.Width := RWWidth;
-    CCWinPos.Height := RWHeight;
-    CCWinPos.Left := RWLeft;
-    CCWinPos.Top := RWTop;
+    CCWinPos := TRect.Create(Point(RWLeft, RWTop), RWWidth, RWHeight);
     MTitleLeft := RCLeft;
     MTitleTop := RCTop;
     UpdateCaption;
@@ -97,7 +92,7 @@ begin
       EditWidth.Enabled := True;
       EditHeight.Enabled := True;
       EditLeft.Text := IntToStr(RWLeft);
-      EditTop.Text := IntToStr(RCTop);
+      EditTop.Text := IntToStr(RWTop);
     end;
     1: begin
       EditWidth.Text := '';

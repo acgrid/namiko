@@ -5,7 +5,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics,
   Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, NamikoTypes,
-  System.Actions, Vcl.ActnList, Vcl.Menus, Math;
+  System.Actions, Vcl.ActnList, Vcl.Menus, Math, System.Generics.Collections;
 
 const
   TM_RECV_TIME = 0;
@@ -91,7 +91,7 @@ begin
     SubItems.Add(Msg.Author.Group);
     SubItems.Add(Msg.MsgType);
     if Length(Msg.Content) > 10 then begin
-      SubItems.Add(Copy(Msg.Content, 0, Min(20, Length(Msg.Content))) + '...');
+      SubItems.Add(Copy(Msg.Content, 1, Min(20, Length(Msg.Content))) + '...');
     end
     else begin
       SubItems.Add(Msg.Content);
@@ -121,15 +121,12 @@ end;
 
 function TfrmMessages.FindListItem(ID: Int64): TListItem;
 var
-  It: TListItemsEnumerator;
+  Row: TListItem;
   Find: string;
 begin
   Find := IntToStr(ID);
-  It := MsgListView.Items.GetEnumerator;
-  while It.MoveNext do begin
-    Result := It.GetCurrent;
-    if Result.Caption = Find then Exit;
-  end;
+  for Row in MsgListView.Items do
+    if Row.Caption = Find then Exit(Row);
   Result := nil;
 end;
 
@@ -199,7 +196,7 @@ end;
 
 procedure TfrmMessages.FormCreate(Sender: TObject);
 begin
-  MsgPool := TSrvMessageCollection.Create();
+  MsgPool := TSrvMessageCollection.Create([doOwnsValues]);
 end;
 
 procedure TfrmMessages.FormDestroy(Sender: TObject);

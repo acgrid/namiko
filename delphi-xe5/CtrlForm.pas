@@ -177,6 +177,7 @@ type
     procedure CreateCommentWindow();
     procedure StartThreads();
     procedure TerminateThreads();
+    function FindCommentLocked(CommentID: Integer): TComment;
     procedure SafeFontName(var FontName: string; Fallback: string);
   public
     { Public declarations }
@@ -254,9 +255,7 @@ var
 function EncrypKey(Src: string; Key: string): string;
 function UncrypKey(Src: string; Key: string): string;
 
-function AlphaColorToColor(Alpha: TAlphaColor): TColor;
 function ColorToAlphaColor(Color: TColor; Opacity: Byte): TAlphaColor;
-function BGRToRGB(AColor: TAlphaColor): TAlphaColor;
 
 function ShiftStateToInt(Shift: TShiftState): Cardinal;
 
@@ -289,32 +288,43 @@ begin
   end;
 end;
 
-// WARNING: Call Me After CommentPoolMutex.Acquire!
-procedure TfrmControl.UpdateListView(const CommentID: Integer);
+// IDs are normally contiguous, but the view can be cleared independently.
+function TfrmControl.FindCommentLocked(CommentID: Integer): TComment;
 var
-  AComment: TComment;
+  Item: TComment;
+begin
+  if (CommentID > 0) and (CommentID <= CommentPool.Count) and
+     (CommentPool[CommentID - 1].ID = CommentID) then
+    Exit(CommentPool[CommentID - 1]);
+  for Item in CommentPool do
+    if Item.ID = CommentID then Exit(Item);
+  Result := nil;
+end;
+
+procedure TfrmControl.UpdateListView(const CommentID: Integer);
+const
+  StatusText: array[TCommentStatus] of string = ('待', '进', '起', '等', '飞', '出', '退');
+var
+  Item: TComment;
+  Status: TCommentStatus;
   Index: Integer;
 begin
-  if CommentID > CommentPool.Count then Exit;
   Index := CommentID - ListViewOffset - 1;
-  if Index >= ListComments.Items.Count then Exit;
-  AComment := CommentPool.Items[Index];
-  //if StrToInt(ListComments.Items[Index].SubItems.Strings[T_ID]) = CommentID then begin // Out of range
-  case AComment.Status of
-    Created: ListComments.Items.Item[Index].Caption := '待';
-    Pending: ListComments.Items.Item[Index].Caption := '进';
-    Starting: ListComments.Items.Item[Index].Caption := '起';
-    Waiting: ListComments.Items.Item[Index].Caption := '等';
-    Displaying: ListComments.Items.Item[Index].Caption := '飞';
-    Removing: ListComments.Items.Item[Index].Caption := '出';
-    Removed: ListComments.Items.Item[Index].Caption := '退';
+  if (Index < 0) or (Index >= ListComments.Items.Count) or
+     (ListComments.Items[Index].SubItems[T_ID] <> IntToStr(CommentID)) then Exit;
+  CommentPoolMutex.Acquire;
+  try
+    Item := FindCommentLocked(CommentID);
+    if not Assigned(Item) then Exit;
+    Status := Item.Status;
+  finally
+    CommentPoolMutex.Release;
   end;
-  //end;
+  ListComments.Items[Index].Caption := StatusText[Status];
 end;
 
 procedure TfrmControl.AppendComment(var AComment: TComment; ToListView: Boolean = True);
 begin
-  AComment.Format.FontColor := BGRToRGB(AComment.Format.FontColor);
   if ToListView then AppendListView(AComment);
   // Do not change these two lines
   AComment.Content := StringReplace(AComment.Content,'\n', #13, [rfReplaceAll]);
@@ -369,7 +379,13 @@ procedure TfrmControl.AppendLocalComment(LTime: TTime; RTime: TTime; AContent: s
 var
   ThisComment: TComment;
 begin
-  // TODO
+  ThisComment := TComment.Create;
+  ThisComment.Time := LTime;
+  ThisComment.Author.Source := XML;
+  ThisComment.Content := AContent;
+  ThisComment.Effect := AEffect;
+  ThisComment.Format := AFormat;
+  ThisComment.Status := Created;
   AppendComment(ThisComment);
 end;
 
@@ -750,7 +766,7 @@ procedure TfrmControl.btnSetFixedLabelClick(Sender: TObject);
 begin
   MTitleFontName := OfficialFontName;
   MTitleFontSize := OfficialFontSize;
-  MTitleFontColor := BGRToRGB(OfficialFontColor);
+  MTitleFontColor := OfficialFontColor;
   if frmDemo.Visible then begin
     with frmDemo.TestLabel do begin
       Caption := MTitleText;
@@ -792,6 +808,7 @@ end;
 
 procedure TfrmControl.btnEscAllClick(Sender: TObject);
 begin
+  if not Assigned(UThread) then Exit;
   UThread.MEscape := not UThread.MEscape;
   if btnEscAll.Caption = '紧急屏蔽(&N)' then
     btnEscAll.Caption := '解除屏蔽(&N)'
@@ -843,6 +860,7 @@ begin
     end;
   end;
 
+  Effect := Default(TCommentEffect);
   case grpSpecialEffects.ItemIndex of
     0: Effect.Display := Scroll;
     1: Effect.Display := UpperFixed;
@@ -994,18 +1012,13 @@ begin
 
     if BooleanItems['Display.AutoMonitor'] then begin
       TargetMonitor := Screen.Monitors[Screen.MonitorCount - 1];
-      LogEvent(IntToStr(Monitor.Left));
-      CCWinPos := TRect.Create(Monitor.Left, Monitor.Top, Monitor.Width, IntegerItems['Display.WorkWindowHeight']);
+      CCWinPos := TRect.Create(Point(TargetMonitor.Left, TargetMonitor.Top),
+        TargetMonitor.Width, IntegerItems['Display.WorkWindowHeight']);
     end
-    else begin
-      CCWinPos := TRect.Create(
-        IntegerItems['Display.WorkWindowLeft'],
-        IntegerItems['Display.WorkWindowTop'],
-        IntegerItems['Display.WorkWindowWidth'],
-        IntegerItems['Display.WorkWindowHeight']
-      );
-    end;
-    CCWinPos.Right := CCWinPos.Left + IntegerItems['Display.WorkWindowWidth'];
+    else
+      CCWinPos := TRect.Create(Point(IntegerItems['Display.WorkWindowLeft'],
+        IntegerItems['Display.WorkWindowTop']), IntegerItems['Display.WorkWindowWidth'],
+        IntegerItems['Display.WorkWindowHeight']);
 
     MTitleText := ReplaceStr(StringItems['Title.Text'], '\r\n', #13#10);
     MTitleLeft := IntegerItems['Title.Left'];
@@ -1223,8 +1236,10 @@ end;
 procedure TfrmControl.editOfficialCommentKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
-  if (Key = VK_RETURN) and (Shift = [ssCtrl]) then btnOfficialSend.Click();
-  Key := VK_BACK;
+  if (Key = VK_RETURN) and (Shift = [ssCtrl]) then begin
+    Key := 0;
+    btnOfficialSend.Click;
+  end;
 end;
 
 procedure TfrmControl.editOfficialCommentKeyPress(Sender: TObject;
@@ -1233,7 +1248,6 @@ begin
 
   if (Key = #10) and (GetKeyState(VK_CONTROL) < 0) then begin
     Key := #0;
-    btnOfficialSend.Click();
   end;
 end;
 
@@ -1439,10 +1453,8 @@ end;
 
 procedure TfrmControl.btnClearListClick(Sender: TObject);
 begin
-  SysReady := False;
-  ListViewOffset := ListComments.Items.Count;
+  Inc(ListViewOffset, ListComments.Items.Count);
   ListComments.Items.Clear;
-  SysReady := True;
 end;
 
 procedure TfrmControl.BtnConfigClick(Sender: TObject);
@@ -1477,22 +1489,23 @@ procedure TfrmControl.ListCommentsKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 var
   CommentID: Integer;
+  Item: TComment;
+  Row: TListItem;
 begin
-  if (Key = VK_Delete) and (ListComments.SelCount > 0) then begin
-    ListComments.Selected.SubItems.Strings[T_TEXT] := '(已删除)';
-    ListComments.Selected.Caption := 'R';
-    CommentID := StrToInt(ListComments.Selected.SubItems.Strings[T_ID]);
-    CommentPoolMutex.Acquire;
-    try
-      if CommentPool.Count <= CommentID then Exit;      
-      with CommentPool.Items[CommentID] do begin
-        Content := '';
-        Status := TCommentStatus.Removed;
-      end;
-    finally
-      CommentPoolMutex.Release;
-    end;
+  Row := ListComments.Selected;
+  if (Key <> VK_Delete) or not Assigned(Row) or
+     not TryStrToInt(Row.SubItems[T_ID], CommentID) then Exit;
+  CommentPoolMutex.Acquire;
+  try
+    Item := FindCommentLocked(CommentID);
+    if not Assigned(Item) then Exit;
+    // The renderer can still be measuring the published string.
+    Item.Status := Removed;
+  finally
+    CommentPoolMutex.Release;
   end;
+  Row.SubItems[T_TEXT] := '(已删除)';
+  Row.Caption := '退';
 end;
 
 procedure TfrmControl.BtnImageWindowClick(Sender: TObject);
@@ -1500,24 +1513,13 @@ begin
   frmImageManager.Show;
 end;
 
-function AlphaColorToColor(Alpha: TAlphaColor): TColor;
-begin
-  Result := Alpha and $00FFFFFF; // 00BBGGRR
-end;
-
+// Only VCL TColor is BGR. TAlphaColor, the INI values and GDI+ all use ARGB.
 function ColorToAlphaColor(Color: TColor; Opacity: Byte): TAlphaColor;
-begin
-  Result := (Color and $00FFFFFF) or (Opacity shl 24); // AABBGGRR
-end;
-
-function BGRToRGB(AColor: TAlphaColor): TAlphaColor;
 var
-  ChRed, ChBlue: Cardinal;
+  RGBColor: COLORREF;
 begin
-  // TAlphaColor in GDI+ seems AARRGGBB while Delphi defines as AABBGGRR
-  ChRed := (AColor and $000000FF) shl 16;
-  ChBlue := (AColor and $00FF0000) shr 16;
-  Result := (AColor and $FF00FF00) or ChRed or ChBlue;
+  RGBColor := ColorToRGB(Color);
+  Result := MakeColor(GetRValue(RGBColor), GetGValue(RGBColor), GetBValue(RGBColor), Opacity);
 end;
 
 initialization

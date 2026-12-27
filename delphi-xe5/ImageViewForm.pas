@@ -53,7 +53,6 @@ end;
 
 procedure TfrmImage.Init;
 begin
-  frmImage.Left := Screen.Monitors[Screen.MonitorCount - 1].Left;
   with frmConfig do begin
     DelayTime := IntegerItems['ImageView.DelayTime'];
     frmImage.Top := IntegerItems['ImageView.Top'];
@@ -80,8 +79,9 @@ end;
 
 procedure TfrmImage.TimerHideTimer(Sender: TObject);
 begin
-  Dec(LeftTime, TimerHide.Interval);
-  ProgressBarRemaining.Position := Round(LeftTime / DelayTime * 100);
+  if LeftTime <= TimerHide.Interval then LeftTime := 0
+  else Dec(LeftTime, TimerHide.Interval);
+  if DelayTime > 0 then ProgressBarRemaining.Position := Round(LeftTime / DelayTime * 100);
   if LeftTime <= 0 then begin
     TimerHide.Enabled := False;
     Hide;
@@ -94,7 +94,7 @@ begin
   LeftTime := DelayTime;
   TimerHide.Enabled := True;
   Show;
-  SetFormMonitor(Self, 1, frmConfig.IntegerItems['ImageView.Left'], frmConfig.IntegerItems['ImageView.Top']);
+  SetFormMonitor(Self, Screen.MonitorCount - 1, frmConfig.IntegerItems['ImageView.Left'], frmConfig.IntegerItems['ImageView.Top']);
 end;
 
 end.

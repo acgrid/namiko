@@ -139,7 +139,7 @@ type
     constructor Create(Key: string);
   end;
 type
-  TImageCommentCollection = TDictionary<Int64, TImageComment>;
+  TImageCommentCollection = TObjectDictionary<Int64, TImageComment>;
 type
   PImageCommentCollection = ^TImageCommentCollection;
 type
@@ -151,18 +151,17 @@ type
     Content: string;
   end;
 type
-  TSrvMessageCollection = TDictionary<Int64, TSrvMessage>;
+  TSrvMessageCollection = TObjectDictionary<Int64, TSrvMessage>;
 
 
 implementation
 
-uses System.SysUtils, JPEGUtils;
+uses System.SysUtils, System.SyncObjs, JPEGUtils;
 
 constructor TComment.Create;
 begin
   inherited Create();
-  Inc(MaxID);
-  Self.FID := MaxID;
+  FID := TInterlocked.Increment(MaxID);
 end;
 
 constructor TImageComment.Create(Key: string);
